@@ -76,7 +76,7 @@ def main():
 
     # 6. Generate Plot Dashboard
     print("\n[*] Generating Performance Dashboard Plot...")
-    plot_modem_dashboard(payload, rx_payload, diag, save_path="/working_dir/c_66a78f9a3b9f0f86/modem_dashboard.png")
+    plot_modem_dashboard(payload, rx_payload, diag, save_path="modem_dashboard.png")
 
 if __name__ == "__main__":
     main()
