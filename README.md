@@ -2,7 +2,7 @@
 
 An end-to-end software simulation suite of a digital wireless communication link written in Python. This project simulates a complete transmitter, wireless channel impairments (AWGN, Carrier Frequency Offset, Phase Offset, Timing Delay, Multipath Fading), and receiver digital signal processing (DSP) algorithms.
 
-![Modem Performance Dashboard](Modem_Performance_Dashboard.png)
+![Modem Performance Dashboard](modem_dashboard.png)
 
 ## Key Features
 
