@@ -1,0 +1,24 @@
+# Digital Communications Modem Implementation Checklist
+
+- [x] **Phase 1: Architecture Planning & Environment Setup**
+  - [x] Define directory structure and core module signatures
+  - [x] Verify Python environment and dependencies (`numpy`, `scipy`, `matplotlib`)
+- [x] **Phase 2: Transmitter Module (`tx.py`)**
+  - [x] Implement packet framing (Barker preamble, header, payload, CRC32, tail bits)
+  - [x] Implement Convolutional Encoder (Rate 1/2, K=7)
+  - [x] Implement QPSK / 16-QAM symbol mapping (Gray coded)
+  - [x] Implement Root-Raised Cosine (RRC) pulse shaping filter
+- [x] **Phase 3: Channel Simulation Engine (`channel.py`)**
+  - [x] Implement Additive White Gaussian Noise (AWGN) channel scaling ($E_b/N_0$)
+  - [x] Implement Carrier Frequency Offset (CFO) and Phase Offset simulation
+  - [x] Implement fractional timing delay and multipath fading channel models
+- [x] **Phase 4: Receiver Module (`rx.py`)**
+  - [x] Implement RRC Matched Filtering
+  - [x] Implement Coarse CFO Estimation & De-rotation
+  - [x] Implement Barker preamble cross-correlation packet synchronizer
+  - [x] Implement Costas Loop for carrier phase/frequency recovery
+  - [x] Implement Viterbi Decoder & CRC32 validation
+- [x] **Phase 5: Performance Verification & Benchmark (`metrics.py` & `main.py`)**
+  - [x] Create automated BER vs. $E_b/N_0$ benchmark vs. theoretical curves
+  - [x] Create visual plots for Constellations, Eye Diagrams, and Frequency Spectra
+  - [x] Run end-to-end payload transmission (Text/Data) test

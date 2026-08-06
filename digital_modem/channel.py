@@ -1,0 +1,79 @@
+import numpy as np
+
+class Channel:
+    def __init__(self, eb_no_db=15.0, cfo_hz=0.0, phase_offset_rad=0.0, 
+                 fs=100000.0, timing_delay_samples=0.0, fading_type=None):
+        self.eb_no_db = eb_no_db
+        self.cfo_hz = cfo_hz
+        self.phase_offset_rad = phase_offset_rad
+        self.fs = fs
+        self.timing_delay_samples = timing_delay_samples
+        self.fading_type = fading_type
+
+    def add_awgn(self, signal, sps, bits_per_symbol, code_rate=1.0):
+        """Adds AWGN corresponding to specified Eb/N0."""
+        # Calculate SNR from Eb/N0
+        # SNR_dB = Eb/N0_dB + 10*log10(bits_per_symbol * code_rate) - 10*log10(sps)
+        snr_db = self.eb_no_db + 10 * np.log10(bits_per_symbol * code_rate) - 10 * np.log10(sps)
+        snr_linear = 10.0 ** (snr_db / 10.0)
+        
+        # Calculate signal power
+        signal_power = np.mean(np.abs(signal) ** 2)
+        noise_power = signal_power / snr_linear
+        
+        # Generate complex Gaussian noise
+        noise_std = np.sqrt(noise_power / 2.0)
+        noise = noise_std * (np.random.randn(len(signal)) + 1j * np.random.randn(len(signal)))
+        return signal + noise
+
+    def apply_cfo_and_phase(self, signal):
+        """Applies Carrier Frequency Offset and Phase Offset."""
+        t = np.arange(len(signal)) / self.fs
+        cfo_phase = 2.0 * np.pi * self.cfo_hz * t + self.phase_offset_rad
+        return signal * np.exp(1j * cfo_phase)
+
+    def apply_timing_delay(self, signal):
+        """Applies fractional delay using sinc interpolation."""
+        if self.timing_delay_samples == 0.0:
+            return signal
+            
+        int_delay = int(np.floor(self.timing_delay_samples))
+        frac_delay = self.timing_delay_samples - int_delay
+        
+        # Sinc filter for fractional delay
+        N = 31 # Filter length
+        n = np.arange(-N//2, N//2 + 1)
+        h = np.sinc(n - frac_delay)
+        h = h * np.hamming(len(h)) # Windowing
+        h = h / np.sum(h)
+        
+        delayed = np.convolve(signal, h, mode='full')
+        if int_delay > 0:
+            delayed = np.pad(delayed, (int_delay, 0), 'constant')
+        elif int_delay < 0:
+            delayed = delayed[-int_delay:]
+            
+        return delayed[:len(signal)]
+
+    def apply_fading(self, signal):
+        """Simulates multipath Rayleigh/Rician fading channel."""
+        if self.fading_type is None:
+            return signal
+            
+        # 3-tap multipath channel
+        taps = np.array([1.0, 0.4 * np.exp(1j * np.pi/4), 0.2 * np.exp(1j * np.pi/2)])
+        taps = taps / np.linalg.norm(taps)
+        faded = np.convolve(signal, taps, mode='full')[:len(signal)]
+        
+        if self.fading_type.lower() == 'rayleigh':
+            rayleigh_gain = (np.random.randn() + 1j * np.random.randn()) / np.sqrt(2)
+            faded = faded * rayleigh_gain
+        return faded
+
+    def process(self, signal, sps, bits_per_symbol, code_rate=1.0):
+        """Applies all channel impairments sequentially."""
+        rx = self.apply_fading(signal)
+        rx = self.apply_timing_delay(rx)
+        rx = self.apply_cfo_and_phase(rx)
+        rx = self.add_awgn(rx, sps, bits_per_symbol, code_rate)
+        return rx
