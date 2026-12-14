@@ -35,3 +35,10 @@ class ModemTests(unittest.TestCase):
         for mode in ("BPSK", "QPSK", "16QAM"):
             symbols = Transmitter(modulation=mode).map_symbols(np.array([0,1,1,0], dtype=np.uint8))
             self.assertTrue(np.all(np.isfinite(symbols)))
+
+    def test_dashboard_default_output_path(self):
+        from inspect import signature
+        from digital_modem.metrics import plot_modem_dashboard
+
+        default = signature(plot_modem_dashboard).parameters["save_path"].default
+        self.assertEqual(default, "modem_dashboard.png")
