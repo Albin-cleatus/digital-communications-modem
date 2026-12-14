@@ -53,7 +53,7 @@ def run_ber_simulation(modulation='QPSK', eb_no_range=np.arange(0, 12, 2), num_t
         
     return np.array(empirical_ber)
 
-def plot_modem_dashboard(payload_sent, payload_rcvd, diag, save_path="/working_dir/c_66a78f9a3b9f0f86/modem_dashboard.png"):
+def plot_modem_dashboard(payload_sent, payload_rcvd, diag, save_path="modem_dashboard.png"):
     """Generates comprehensive diagnostic dashboard plot."""
     fig, axes = plt.subplots(2, 2, figsize=(14, 10))
     fig.suptitle("Software Digital Communications Modem Performance Dashboard", fontsize=16, fontweight='bold')
