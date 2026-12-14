@@ -26,6 +26,8 @@ def generate_rrc_filter(alpha, sps, num_taps):
     sps: Samples per symbol
     num_taps: Length of filter (should be odd)
     """
+    if not 0 <= alpha <= 1 or sps <= 0 or num_taps < 1 or num_taps % 2 == 0:
+        raise ValueError("Require 0 <= alpha <= 1, positive sps and odd positive taps.")
     t = np.arange(-(num_taps // 2), num_taps // 2 + 1) / float(sps)
     h = np.zeros(num_taps)
     
@@ -33,7 +35,7 @@ def generate_rrc_filter(alpha, sps, num_taps):
         ti = t[i]
         if ti == 0.0:
             h[i] = 1.0 - alpha + (4 * alpha / np.pi)
-        elif alpha != 0 and abs(ti) == 1.0 / (4 * alpha):
+        elif alpha != 0 and np.isclose(abs(ti), 1.0 / (4 * alpha)):
             h[i] = (alpha / np.sqrt(2)) * (
                 (1 + 2 / np.pi) * np.sin(np.pi / (4 * alpha)) +
                 (1 - 2 / np.pi) * np.cos(np.pi / (4 * alpha))
