@@ -48,7 +48,9 @@ README.md            # Documentation
 ### Prerequisites
 Ensure Python 3.10+ and the required packages are installed:
 ```bash
-pip install numpy scipy matplotlib
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
 ```
 
 ### Running the End-to-End Simulation
@@ -61,6 +63,14 @@ python3 main.py
 
 ## Technical Performance
 
-Tested under channel impairments ($E_b/N_0 = 14.0\text{ dB}$, CFO = $150.0\text{ Hz}$, Phase Offset = $0.50\text{ rad}$):
+Previously reported demonstration under channel impairments ($E_b/N_0 = 14.0\text{ dB}$, CFO = $150.0\text{ Hz}$, Phase Offset = $0.50\text{ rad}$):
 * **Payload Recovery:** $100\%$ bit-exact match.
 * **CRC32 Checksum:** Validated (`True`).
+
+## Regression tests
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+Tests cover bit conversion, RRC normalization, delay alignment and constellation mapping. The dashboard is a sample output, not a guarantee of successful reception for every random noise realization. This is a software baseband simulation; no physical RF hardware results are claimed.

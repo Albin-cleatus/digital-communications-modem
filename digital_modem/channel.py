@@ -40,20 +40,21 @@ class Channel:
         int_delay = int(np.floor(self.timing_delay_samples))
         frac_delay = self.timing_delay_samples - int_delay
         
-        # Sinc filter for fractional delay
-        N = 31 # Filter length
-        n = np.arange(-N//2, N//2 + 1)
-        h = np.sinc(n - frac_delay)
-        h = h * np.hamming(len(h)) # Windowing
-        h = h / np.sum(h)
-        
-        delayed = np.convolve(signal, h, mode='full')
-        if int_delay > 0:
-            delayed = np.pad(delayed, (int_delay, 0), 'constant')
-        elif int_delay < 0:
-            delayed = delayed[-int_delay:]
-            
-        return delayed[:len(signal)]
+        # Center the interpolation kernel and compensate its group delay.
+        half = 15
+        n = np.arange(-half, half + 1)
+        h = np.sinc(n - frac_delay) * np.hamming(2 * half + 1)
+        h /= np.sum(h)
+        signal = np.asarray(signal)
+        if signal.size == 0:
+            return signal.copy()
+        delayed = np.convolve(signal, h, mode='full')[half:half + len(signal)]
+        result = np.zeros_like(delayed)
+        if 0 <= int_delay < len(signal):
+            result[int_delay:] = delayed[:len(signal) - int_delay]
+        elif -len(signal) < int_delay < 0:
+            result[:int_delay] = delayed[-int_delay:]
+        return result
 
     def apply_fading(self, signal):
         """Simulates multipath Rayleigh/Rician fading channel."""
