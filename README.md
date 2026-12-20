@@ -21,7 +21,7 @@ An end-to-end software simulation of a digital wireless communication link writt
 
 * **Receiver DSP Pipeline:**
   * **Matched Filter:** RRC matched filtering to maximize SNR.
-  * **Coarse Acquisition:** Joint preamble timing, frequency search (−500 to +500 Hz in 5 Hz steps) and complex gain estimation in the expected frame-start window.
+  * **Coarse Acquisition:** Joint preamble timing (quarter-sample grid, windowed-sinc interpolation), frequency search (−500 to +500 Hz in 5 Hz steps) and complex gain estimation in the expected frame-start window.
   * **Fine Carrier Tracking:** Second-order decision-directed carrier loop updated at symbol sampling instants.
   * **Viterbi Decoder:** Hard-decision Viterbi decoder for convolutional code recovery.
   * **Data Validation:** Automatic CRC32 checksum verification.
@@ -82,7 +82,7 @@ Use `--eb-no-db` (−100 to 100 dB) to vary channel noise and `--help` to list o
 python -m unittest discover -s tests -v
 ```
 
-Tests cover bit conversion, RRC normalization, delay alignment, constellation mapping, length-delimited CRC parsing, Hamming-distance Viterbi decoding, seeded channel reproducibility, packet receiver state, and deterministic CLI acceptance and failure reporting. Clean-channel packet recovery is verified for BPSK, QPSK and 16-QAM at 4, 8 and 12 samples/symbol, with and without FEC, with carrier offsets of −450, 0, 150 and 450 Hz and a complex gain of amplitude 0.25 and phase 0.5 radians. This is 72 deterministic acquisition cases, plus the original clean round-trip and noisy QPSK CLI tests. The receiver uses a finite, expected packet-start window and does not perform blind burst detection or sample-clock recovery. The short preamble limits frequency and gain estimation accuracy in noise, particularly for 16-QAM. Multipath equalization, robust noisy 16-QAM acquisition and RF hardware verification remain untested engineering work.
+Tests cover bit conversion, RRC normalization, delay alignment, constellation mapping, length-delimited CRC parsing, Hamming-distance Viterbi decoding, seeded channel reproducibility, packet receiver state, and deterministic CLI acceptance and failure reporting. Clean-channel packet recovery is verified for BPSK, QPSK and 16-QAM at 4, 8 and 12 samples/symbol, with and without FEC, with carrier offsets of −450, 0, 150 and 450 Hz and a complex gain of amplitude 0.25 and phase 0.5 radians. Another 36 deterministic uncoded cases use CFO 350 Hz, phase 0.5 radians and timing offsets of ±0.75 sample or ±1 symbol on a byte ramp payload. They check exact packet recovery, estimated timing and CFO within 10 Hz. Quarter-sample acquisition corrected two 16-QAM failures previously observed at four samples/symbol with the ±0.75-sample offsets. The receiver uses a finite, expected packet-start window and estimates a fixed timing offset; it does not perform blind burst detection or continuous sample-clock recovery. The short preamble limits frequency and gain estimation accuracy in noise, particularly for 16-QAM. Multipath equalization, robust noisy 16-QAM acquisition and RF hardware verification remain untested engineering work.
 
 ## Maintenance and licensing
 

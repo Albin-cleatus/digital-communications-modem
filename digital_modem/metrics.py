@@ -65,7 +65,8 @@ def plot_modem_dashboard(payload_sent, payload_rcvd, diag, save_path="modem_dash
     # Plot 1: Received vs Synced Constellation
     ax1 = axes[0, 0]
     sps = diag.get("samples_per_symbol", 8)
-    raw_syms = diag["mf_signal"][diag["preamble_start"]::sps]
+    timing_aligned = diag.get("timing_aligned_signal", diag["mf_signal"])
+    raw_syms = timing_aligned[diag["preamble_start"]::sps]
     synced_syms = diag["symbols"]
     ax1.scatter(raw_syms.real, raw_syms.imag, alpha=0.3, color='red', label='Before Carrier Sync', s=15)
     ax1.scatter(synced_syms.real, synced_syms.imag, alpha=0.7, color='blue', label='After Sync (Recovered)', s=15)
@@ -87,7 +88,7 @@ def plot_modem_dashboard(payload_sent, payload_rcvd, diag, save_path="modem_dash
 
     # Plot 3: Eye Diagram
     ax3 = axes[1, 0]
-    mf_signal = diag["mf_signal"][diag["preamble_start"]:]
+    mf_signal = timing_aligned[diag["preamble_start"]:]
     num_traces = min(100, len(mf_signal) // (2 * sps))
     for i in range(num_traces):
         trace = mf_signal[i * 2 * sps : (i + 1) * 2 * sps].real

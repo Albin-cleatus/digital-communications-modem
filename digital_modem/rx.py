@@ -1,5 +1,5 @@
 import numpy as np
-from .utils import bits_to_bytes, compute_crc32, generate_rrc_filter
+from .utils import bits_to_bytes, compute_crc32, fractional_delay, generate_rrc_filter
 from .tx import PREAMBLE_BITS, ConvolutionalEncoder, Transmitter
 
 def parse_payload_bits(decoded_bits):
@@ -141,7 +141,7 @@ class Receiver:
 
     def estimate_coarse_cfo(self, signal):
         """Coarse CFO estimation via preamble frequency search."""
-        _, cfo, _ = self._estimate_preamble(signal)
+        _, cfo, _, _, _ = self._estimate_preamble(signal)
         return cfo
 
     def _estimate_preamble(self, signal):
@@ -154,23 +154,31 @@ class Receiver:
                            min(group_delay + radius + 1, len(signal) - offsets[-1]))
         if not starts.size:
             raise ValueError("No complete preamble in the expected sample window.")
-        observed = signal[starts[:, None] + offsets]
         freq_grid = np.arange(-500, 501, 5)
         rotations = np.exp(-1j * 2 * np.pi * offsets[:, None] * freq_grid[None, :] / self.fs)
-        correlations = (observed * np.conj(preamble_syms)) @ rotations
-        energy = np.sum(np.abs(observed) ** 2, axis=1)[:, None]
-        scores = np.divide(np.abs(correlations) ** 2, energy,
-                           out=np.zeros_like(correlations.real), where=energy > 0)
-        if not np.any(scores):
+        # Test quarter-sample offsets by aligning the waveform with a centered
+        # sinc interpolator. This reduces ISI and CFO bias from sparse samples.
+        best_score = 0.0
+        best = None
+        for fraction in (0.0, 0.25, 0.5, 0.75):
+            aligned = fractional_delay(signal, -fraction)
+            observed = aligned[starts[:, None] + offsets]
+            correlations = (observed * np.conj(preamble_syms)) @ rotations
+            energy = np.sum(np.abs(observed) ** 2, axis=1)[:, None]
+            scores = np.divide(np.abs(correlations) ** 2, energy,
+                               out=np.zeros_like(correlations.real), where=energy > 0)
+            timing, frequency = np.unravel_index(scores.argmax(), scores.shape)
+            if scores[timing, frequency] > best_score:
+                best_score = scores[timing, frequency]
+                start = int(starts[timing])
+                cfo = float(freq_grid[frequency])
+                gain = correlations[timing, frequency] / np.vdot(preamble_syms, preamble_syms)
+                # Refer the complex gain to the aligned waveform's sample zero.
+                gain *= np.exp(-1j * 2 * np.pi * cfo * start / self.fs)
+                best = start, cfo, gain, fraction, aligned
+        if best is None:
             raise ValueError("No complete preamble could be correlated in the expected sample window.")
-        timing, frequency = np.unravel_index(scores.argmax(), scores.shape)
-        start = int(starts[timing])
-        cfo = float(freq_grid[frequency])
-        gain = correlations[timing, frequency] / np.vdot(preamble_syms, preamble_syms)
-        # The search used time relative to the candidate start. Translate gain
-        # to the global sample origin used by the CFO correction below.
-        gain *= np.exp(-1j * 2 * np.pi * cfo * start / self.fs)
-        return start, cfo, gain
+        return best
 
     def demap_symbols(self, symbols):
         bits = []
@@ -228,9 +236,9 @@ class Receiver:
 
         # Steps 2–3: Joint CFO, timing and complex gain estimation using only
         # samples in the expected preamble window.
-        best_sample, coarse_cfo, gain = self._estimate_preamble(mf_signal)
+        best_sample, coarse_cfo, gain, fraction, aligned = self._estimate_preamble(mf_signal)
         t = np.arange(len(mf_signal)) / self.fs
-        coarse_corrected = mf_signal * np.exp(-1j * 2 * np.pi * coarse_cfo * t) / gain
+        coarse_corrected = aligned * np.exp(-1j * 2 * np.pi * coarse_cfo * t) / gain
         num_p_syms = len(preamble_syms)
 
         # Step 4: Fine carrier tracking at symbol decision instants.
@@ -253,11 +261,13 @@ class Receiver:
 
         diagnostics = {
             "mf_signal": mf_signal,
+            "timing_aligned_signal": aligned,
             "synced_signal": synced_signal,
             "symbols": symbols,
             "phase_hist": phase_hist,
             "freq_hist": freq_hist,
             "preamble_start": best_sample,
+            "preamble_fractional_offset": fraction,
             "samples_per_symbol": self.sps,
             "coarse_cfo": coarse_cfo,
             "crc_passed": crc_passed

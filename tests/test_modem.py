@@ -106,6 +106,24 @@ class ModemTests(unittest.TestCase):
             faded = faded_channel.process(samples, 8, 2)
         np.testing.assert_allclose(ordinary - samples, faded - 0.1 * samples)
 
+    def test_packet_acquisition_with_fractional_timing_offsets(self):
+        from digital_modem.rx import Receiver
+        payload = bytes(range(32))
+        for mode in ("BPSK", "QPSK", "16QAM"):
+            for sps in (4, 8, 12):
+                for delay in (-sps, -0.75, 0.75, sps):
+                    with self.subTest(mode=mode, sps=sps, delay=delay):
+                        tx = Transmitter(modulation=mode, sps=sps, enable_fec=False)
+                        samples, _, _ = tx.transmit(payload)
+                        channel = Channel(cfo_hz=350, phase_offset_rad=0.5,
+                                          timing_delay_samples=delay)
+                        samples = channel.apply_cfo_and_phase(channel.apply_timing_delay(samples))
+                        received, crc, diag = Receiver(modulation=mode, sps=sps, enable_fec=False).receive(samples)
+                        self.assertEqual((received, crc), (payload, True))
+                        self.assertLessEqual(abs(diag["coarse_cfo"] - 350), 10)
+                        estimated_delay = diag["preamble_start"] + diag["preamble_fractional_offset"] - 50
+                        self.assertAlmostEqual(estimated_delay, delay)
+
     def test_16qam_theoretical_ber_reference(self):
         from digital_modem.metrics import theoretical_ber_16qam
         # Gray nearest-neighbor approximation at 10 dB: (3/8) erfc(2).

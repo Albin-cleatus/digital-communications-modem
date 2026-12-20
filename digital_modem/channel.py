@@ -1,4 +1,5 @@
 import numpy as np
+from .utils import fractional_delay
 
 class Channel:
     def __init__(self, eb_no_db=15.0, cfo_hz=0.0, phase_offset_rad=0.0, 
@@ -35,27 +36,7 @@ class Channel:
 
     def apply_timing_delay(self, signal):
         """Applies fractional delay using sinc interpolation."""
-        if self.timing_delay_samples == 0.0:
-            return signal
-            
-        int_delay = int(np.floor(self.timing_delay_samples))
-        frac_delay = self.timing_delay_samples - int_delay
-        
-        # Center the interpolation kernel and compensate its group delay.
-        half = 15
-        n = np.arange(-half, half + 1)
-        h = np.sinc(n - frac_delay) * np.hamming(2 * half + 1)
-        h /= np.sum(h)
-        signal = np.asarray(signal)
-        if signal.size == 0:
-            return signal.copy()
-        delayed = np.convolve(signal, h, mode='full')[half:half + len(signal)]
-        result = np.zeros_like(delayed)
-        if 0 <= int_delay < len(signal):
-            result[int_delay:] = delayed[:len(signal) - int_delay]
-        elif -len(signal) < int_delay < 0:
-            result[:int_delay] = delayed[-int_delay:]
-        return result
+        return fractional_delay(signal, self.timing_delay_samples)
 
     def apply_fading(self, signal):
         """Applies fixed multipath taps and optional block Rayleigh fading."""

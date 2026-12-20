@@ -19,6 +19,33 @@ def compute_crc32(data_bytes):
     crc_bytes = crc_val.to_bytes(4, byteorder='big')
     return bytes_to_bits(crc_bytes)
 
+
+def fractional_delay(samples, delay):
+    """Delay a finite sequence using a centered windowed-sinc interpolator.
+
+    Positive delays move samples right; the output retains the input length,
+    with zero extension at both edges. A negative delay advances the sequence.
+    """
+    if delay == 0:
+        return samples
+    integer_delay = int(np.floor(delay))
+    fraction = delay - integer_delay
+    half = 15
+    n = np.arange(-half, half + 1)
+    h = np.sinc(n - fraction) * np.hamming(2 * half + 1)
+    h /= np.sum(h)
+    samples = np.asarray(samples)
+    if samples.size == 0:
+        return samples.copy()
+    delayed = np.convolve(samples, h, mode='full')[half:half + len(samples)]
+    result = np.zeros_like(delayed)
+    if 0 <= integer_delay < len(samples):
+        result[integer_delay:] = delayed[:len(samples) - integer_delay]
+    elif -len(samples) < integer_delay < 0:
+        result[:integer_delay] = delayed[-integer_delay:]
+    return result
+
+
 def generate_rrc_filter(alpha, sps, num_taps):
     """
     Generates Root-Raised Cosine (RRC) impulse response.

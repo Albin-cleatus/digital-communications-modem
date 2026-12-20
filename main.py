@@ -56,7 +56,8 @@ def main(argv=None):
     started = time.perf_counter()
     rx_payload, crc_passed, diag = rx.receive(rx_signal)
     print(f"RX processing time: {(time.perf_counter() - started) * 1000:.2f} ms")
-    print(f"Preamble sample index: {diag['preamble_start']}")
+    preamble_time = diag['preamble_start'] + diag.get('preamble_fractional_offset', 0.0)
+    print(f"Preamble sample index: {preamble_time:.2f}")
     print(f"CRC32 checksum passed: {crc_passed}")
     payload_matches = rx_payload == payload
     print(f"Payload bit-exact match: {payload_matches}")
