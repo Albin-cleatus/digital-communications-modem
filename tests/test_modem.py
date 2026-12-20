@@ -126,3 +126,50 @@ class ModemTests(unittest.TestCase):
                 result = main(["--no-dashboard"])
         self.assertEqual(result, 1)
         self.assertIn("FAILURE", output.getvalue())
+
+    def test_frame_ber_penalizes_missing_bits(self):
+        from unittest.mock import patch
+        from digital_modem.metrics import run_ber_simulation
+
+        frame_bits = np.array([0, 0, 1, 1], dtype=np.uint8)
+        frame_symbols = np.array([1 + 1j, -1 - 1j]) / np.sqrt(2)
+        transmission = (np.ones(16), frame_symbols, frame_bits)
+        with patch("digital_modem.metrics.Transmitter.transmit", return_value=transmission):
+            with patch("digital_modem.metrics.Receiver.receive", return_value=(None, False, {"symbols": np.array([1 - 1j])})):
+                # One incorrect bit and two missing bits.
+                np.testing.assert_array_equal(run_ber_simulation(eb_no_range=[10], num_trials=1), [0.75])
+            with patch("digital_modem.metrics.Receiver.receive", return_value=(None, False, {"symbols": np.array([])})):
+                np.testing.assert_array_equal(run_ber_simulation(eb_no_range=[10], num_trials=1), [1.0])
+        with self.assertRaises(ValueError):
+            run_ber_simulation(num_trials=0)
+
+    def test_cli_dashboard_output(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        import matplotlib.pyplot as plt
+        from main import main
+
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "custom-dashboard.png"
+            with patch("digital_modem.metrics.run_ber_simulation", return_value=np.array([0.4, 0.3, 0.2, 0.1, 0.05, 0.01])):
+                with redirect_stdout(StringIO()):
+                    result = main(["--output", str(path)])
+            self.assertEqual(result, 0)
+            with path.open("rb") as output:
+                self.assertEqual(output.read(8), b"\x89PNG\r\n\x1a\n")
+            self.assertEqual(plt.get_fignums(), [])
+
+    def test_cli_rejects_out_of_range_channel_settings(self):
+        from contextlib import redirect_stderr
+        from io import StringIO
+        from main import main
+
+        for setting in ("1e308", "-1e308", "nan", "inf"):
+            with self.subTest(eb_no_db=setting), redirect_stderr(StringIO()) as error:
+                with self.assertRaises(SystemExit) as raised:
+                    main(["--eb-no-db=" + setting, "--no-dashboard"])
+                self.assertEqual(raised.exception.code, 2)
+                self.assertIn("--eb-no-db must be between -100 and 100", error.getvalue())

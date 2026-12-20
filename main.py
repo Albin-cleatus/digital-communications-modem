@@ -12,14 +12,14 @@ from digital_modem.tx import Transmitter
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Run the QPSK modem and report packet recovery.")
     parser.add_argument("--seed", type=int, default=42, help="Nonnegative random seed (default: 42).")
-    parser.add_argument("--eb-no-db", type=float, default=14.0, help="Channel Eb/N0 in dB (default: 14).")
+    parser.add_argument("--eb-no-db", type=float, default=14.0, help="Channel Eb/N0 in dB, from -100 to 100 (default: 14).")
     parser.add_argument("--output", default="modem_dashboard.png", help="Output path for the dashboard PNG.")
     parser.add_argument("--no-dashboard", action="store_true", help="Skip the dashboard and Monte Carlo sweep.")
     args = parser.parse_args(argv)
     if args.seed < 0:
         parser.error("--seed must be nonnegative")
-    if not np.isfinite(args.eb_no_db):
-        parser.error("--eb-no-db must be finite")
+    if not -100 <= args.eb_no_db <= 100:
+        parser.error("--eb-no-db must be between -100 and 100")
 
     modulation = "QPSK"
     sps = 8

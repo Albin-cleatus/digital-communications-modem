@@ -75,7 +75,7 @@ For a quick verification without plotting or a BER sweep:
 python main.py --seed 42 --no-dashboard
 ```
 
-Use `--eb-no-db` to vary channel noise and `--help` to list options. Seeded channel noise and dashboard sweeps are repeatable within the same numerical environment. Processing times vary. Use a separate `--output` path to preserve the checked-in sample dashboard. The dashboard compares a small uncoded simulated frame-bit error-rate sweep (including overhead) with ideal uncoded QPSK in AWGN. It is an engineering illustration.
+Use `--eb-no-db` (−100 to 100 dB) to vary channel noise and `--help` to list options. Seeded channel noise and dashboard sweeps are repeatable within the same numerical environment. Processing times vary. Use a separate `--output` path to preserve the checked-in sample dashboard. The dashboard compares a small uncoded simulated frame-bit error-rate sweep (including overhead, with missing expected bits counted as errors) with ideal uncoded QPSK in AWGN. It is an engineering illustration.
 
 ## Regression tests
 

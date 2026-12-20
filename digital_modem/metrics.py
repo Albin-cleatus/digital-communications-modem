@@ -17,6 +17,8 @@ def theoretical_ber_16qam(eb_no_db):
 
 def run_ber_simulation(modulation='QPSK', eb_no_range=np.arange(0, 12, 2), num_trials=3, rng=None):
     """Runs Monte Carlo simulation for empirical BER vs Eb/N0."""
+    if num_trials <= 0:
+        raise ValueError("num_trials must be positive.")
     empirical_ber = []
     
     payload = b"Hello Digital Communications Modem Benchmark Test Payload 2026!"
@@ -36,19 +38,14 @@ def run_ber_simulation(modulation='QPSK', eb_no_range=np.arange(0, 12, 2), num_t
             
             rx_bytes, crc_ok, diag = rx.receive(rx_signal)
             
-            # Count bit errors in symbols safely
-            rx_syms = diag["symbols"]
-            min_len = min(len(tx_symbols), len(rx_syms))
-            rx_bits = rx.demap_symbols(rx_syms[:min_len])
-            tx_bits_sub = tx_bits[:len(rx_bits)]
-            
-            min_b_len = min(len(rx_bits), len(tx_bits_sub))
-            if min_b_len > 0:
-                bit_errors = np.sum(rx_bits[:min_b_len] != tx_bits_sub[:min_b_len])
-                total_bit_errors += bit_errors
-                total_bits += min_b_len
-            
-        ber = total_bit_errors / max(1, total_bits)
+            # Compare only expected frame bits; every missing bit is an error.
+            rx_syms = diag["symbols"][:len(tx_symbols)]
+            rx_bits = rx.demap_symbols(rx_syms)[:len(tx_bits)]
+            received_count = len(rx_bits)
+            total_bit_errors += np.count_nonzero(rx_bits != tx_bits[:received_count])
+            total_bit_errors += len(tx_bits) - received_count
+            total_bits += len(tx_bits)
+        ber = total_bit_errors / total_bits
         empirical_ber.append(ber)
         
     return np.array(empirical_ber)
