@@ -2,6 +2,18 @@ import numpy as np
 from .utils import bits_to_bytes, compute_crc32, generate_rrc_filter
 from .tx import PREAMBLE_BITS, ConvolutionalEncoder, Transmitter
 
+def parse_payload_bits(decoded_bits):
+    """Return (payload, CRC result); reject incomplete length-delimited frames."""
+    if len(decoded_bits) < 16 + 32:
+        return None, False
+    payload_len = int.from_bytes(bits_to_bytes(decoded_bits[:16]), byteorder='big')
+    payload_end = 16 + payload_len * 8
+    if len(decoded_bits) < payload_end + 32:
+        return None, False
+    payload = bits_to_bytes(decoded_bits[16:payload_end])
+    received_crc = decoded_bits[payload_end:payload_end + 32]
+    return payload, bool(np.array_equal(received_crc, compute_crc32(payload)))
+
 class CostasLoop:
     """2nd-Order Costas Loop for Residual Carrier Phase Tracking."""
     def __init__(self, loop_bw=0.005, damping=0.707):
@@ -81,7 +93,7 @@ class ViterbiDecoder:
                 for bit in (0, 1):
                     ns = self.next_state[s, bit]
                     out_pair = self.outputs[s, bit]
-                    branch_metric = (rx_pair[0] != out_pair[0]) + (rx_pair[1] != out_pair[1])
+                    branch_metric = int(rx_pair[0] != out_pair[0]) + int(rx_pair[1] != out_pair[1])
                     metric = path_metrics[s] + branch_metric
 
                     if metric < new_metrics[ns]:
@@ -214,37 +226,8 @@ class Receiver:
         else:
             decoded_bits = rx_bits
 
-        # Step 7: Parse Header & Validate CRC
-        if len(decoded_bits) < 16 + 32:
-            diagnostics = {
-                "mf_signal": mf_signal,
-                "synced_signal": synced_signal,
-                "symbols": symbols,
-                "phase_hist": phase_hist,
-                "freq_hist": freq_hist,
-                "preamble_start": best_sample,
-                "coarse_cfo": coarse_cfo,
-                "crc_passed": False
-            }
-            return None, False, diagnostics
-
-        # Header (16 bits) -> Payload Length
-        length_bits = decoded_bits[:16]
-        length_bytes = bits_to_bytes(length_bits)
-        payload_len = int.from_bytes(length_bytes[:2], byteorder='big')
-
-        total_payload_bits = payload_len * 8
-        if len(decoded_bits) < 16 + total_payload_bits + 32:
-            extracted_payload_bits = decoded_bits[16 : min(len(decoded_bits), 16 + total_payload_bits)]
-            rx_crc_bits = decoded_bits[-32:] if len(decoded_bits) >= 32 else np.zeros(32, dtype=np.uint8)
-        else:
-            extracted_payload_bits = decoded_bits[16 : 16 + total_payload_bits]
-            rx_crc_bits = decoded_bits[16 + total_payload_bits : 16 + total_payload_bits + 32]
-
-        rx_payload_bytes = bits_to_bytes(extracted_payload_bits)
-
-        expected_crc_bits = compute_crc32(rx_payload_bytes)
-        crc_passed = np.array_equal(rx_crc_bits, expected_crc_bits)
+        # Step 7: Parse the complete length-delimited packet and validate CRC.
+        rx_payload_bytes, crc_passed = parse_payload_bits(decoded_bits)
 
         diagnostics = {
             "mf_signal": mf_signal,
