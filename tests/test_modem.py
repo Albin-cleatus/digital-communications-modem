@@ -181,3 +181,12 @@ class ModemTests(unittest.TestCase):
         self.assertTrue(np.all(np.isfinite(first)))
         self.assertTrue(np.all((first >= 0) & (first <= 1)))
         np.testing.assert_array_equal(first, second)
+
+    def test_ber_sweep_normalizes_modulation_case(self):
+        from digital_modem.metrics import run_ber_simulation
+
+        for mode in ("QPSK", "16QAM"):
+            with self.subTest(modulation=mode):
+                uppercase = run_ber_simulation(mode, [-2, 2, 6], 1, np.random.default_rng(42))
+                lowercase = run_ber_simulation(mode.lower(), [-2, 2, 6], 1, np.random.default_rng(42))
+                np.testing.assert_array_equal(uppercase, lowercase)

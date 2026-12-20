@@ -19,6 +19,7 @@ def run_ber_simulation(modulation='QPSK', eb_no_range=np.arange(0, 12, 2), num_t
     """Runs Monte Carlo simulation for empirical BER vs Eb/N0."""
     if num_trials <= 0:
         raise ValueError("num_trials must be positive.")
+    modulation = modulation.upper()
     empirical_ber = []
     
     payload = b"Hello Digital Communications Modem Benchmark Test Payload 2026!"
