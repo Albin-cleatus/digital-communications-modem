@@ -117,6 +117,8 @@ class ViterbiDecoder:
 class Receiver:
     def __init__(self, modulation='QPSK', sps=8, rrc_alpha=0.35, rrc_taps=101, enable_fec=True, fs=100000.0):
         self.modulation = modulation.upper()
+        if self.modulation not in ("BPSK", "QPSK", "16QAM"):
+            raise ValueError(f"Unsupported modulation: {self.modulation}")
         self.sps = sps
         self.rrc_alpha = rrc_alpha
         self.rrc_taps = rrc_taps
@@ -187,6 +189,20 @@ class Receiver:
         return np.array(bits, dtype=np.uint8)
 
     def receive(self, rx_signal):
+        rx_signal = np.asarray(rx_signal)
+        if rx_signal.ndim != 1 or not rx_signal.size or not np.all(np.isfinite(rx_signal)):
+            raise ValueError("Receive requires a nonempty finite one-dimensional sample sequence.")
+        preamble_syms = self.tx_helper.map_symbols(PREAMBLE_BITS)
+        group_delay = (self.rrc_taps - 1) // 2
+        minimum_samples = group_delay + (len(preamble_syms) - 1) * self.sps + 1
+        if rx_signal.size < minimum_samples:
+            raise ValueError("Sample sequence is too short for a complete preamble.")
+        if not np.any(rx_signal):
+            raise ValueError("Receive requires a nonzero sample sequence.")
+        # Each receive call processes a separate packet.
+        self.costas_loop.phase = 0.0
+        self.costas_loop.freq = 0.0
+
         # Step 1: Matched Filtering
         mf_signal = self.match_filter(rx_signal)
 
@@ -196,20 +212,25 @@ class Receiver:
         coarse_corrected = mf_signal * np.exp(-1j * 2 * np.pi * coarse_cfo * t)
 
         # Step 3: Preamble Cross Correlation to find optimal sample index and initial phase
-        preamble_syms = self.tx_helper.map_symbols(PREAMBLE_BITS)
         num_p_syms = len(preamble_syms)
 
         best_sample = 0
         best_corr = 0
         best_phase = 0.0
 
-        for sample_idx in range(40, 60):
-            syms_test = coarse_corrected[sample_idx::8][:num_p_syms]
+        search_radius = self.sps + 2
+        for sample_idx in range(max(0, group_delay - search_radius), group_delay + search_radius):
+            syms_test = coarse_corrected[sample_idx::self.sps][:num_p_syms]
+            if len(syms_test) != num_p_syms:
+                continue
             corr_val = np.sum(syms_test * np.conj(preamble_syms))
             if np.abs(corr_val) > best_corr:
                 best_corr = np.abs(corr_val)
                 best_sample = sample_idx
                 best_phase = np.angle(corr_val)
+
+        if best_corr == 0:
+            raise ValueError("No complete preamble could be correlated in the expected sample window.")
 
         # Step 4: De-rotate initial phase & Costas Loop fine carrier tracking
         derotated = coarse_corrected * np.exp(-1j * best_phase)
@@ -236,6 +257,7 @@ class Receiver:
             "phase_hist": phase_hist,
             "freq_hist": freq_hist,
             "preamble_start": best_sample,
+            "samples_per_symbol": self.sps,
             "coarse_cfo": coarse_cfo,
             "crc_passed": crc_passed
         }

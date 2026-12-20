@@ -79,3 +79,105 @@ class ModemTests(unittest.TestCase):
                     received, crc, _ = Receiver(modulation=mode, enable_fec=fec).receive(samples)
                     self.assertTrue(crc)
                     self.assertEqual(received, payload)
+
+    def test_seeded_channel(self):
+        samples = np.ones(128, dtype=np.complex128)
+        first = Channel(fading_type="rayleigh", rng=np.random.default_rng(42)).process(samples, 8, 2)
+        second = Channel(fading_type="rayleigh", rng=np.random.default_rng(42)).process(samples, 8, 2)
+        different = Channel(fading_type="rayleigh", rng=np.random.default_rng(43)).process(samples, 8, 2)
+        np.testing.assert_array_equal(first, second)
+        self.assertFalse(np.array_equal(first, different))
+
+    def test_packet_receiver_state_and_validation(self):
+        from digital_modem.rx import Receiver
+        payload = b"repeat packet"
+        tx = Transmitter(enable_fec=False)
+        rx = Receiver(enable_fec=False)
+        samples, _, _ = tx.transmit(payload)
+        first = rx.receive(samples)
+        repeated = rx.receive(samples)
+        self.assertEqual(first[:2], (payload, True))
+        self.assertEqual(repeated[:2], first[:2])
+        np.testing.assert_array_equal(repeated[2]["phase_hist"], first[2]["phase_hist"])
+        for invalid in (np.array([]), np.zeros(100), np.array([np.nan]), np.ones((2, 2)), np.ones(1)):
+            with self.assertRaises(ValueError):
+                rx.receive(invalid)
+
+    def test_cli_default_packet(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from main import main
+
+        output = StringIO()
+        with redirect_stdout(output):
+            result = main(["--seed", "42", "--no-dashboard"])
+        self.assertEqual(result, 0, output.getvalue())
+        self.assertIn("Payload bit-exact match: True", output.getvalue())
+        self.assertIn("CRC32 checksum passed: True", output.getvalue())
+
+    def test_cli_fails_when_crc_fails(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from unittest.mock import patch
+        from main import main
+
+        with patch("main.Receiver.receive", return_value=(None, False, {"preamble_start": 50})):
+            with redirect_stdout(StringIO()) as output:
+                result = main(["--no-dashboard"])
+        self.assertEqual(result, 1)
+        self.assertIn("FAILURE", output.getvalue())
+
+    def test_frame_ber_penalizes_missing_bits(self):
+        from unittest.mock import patch
+        from digital_modem.metrics import run_ber_simulation
+
+        frame_bits = np.array([0, 0, 1, 1], dtype=np.uint8)
+        frame_symbols = np.array([1 + 1j, -1 - 1j]) / np.sqrt(2)
+        transmission = (np.ones(16), frame_symbols, frame_bits)
+        with patch("digital_modem.metrics.Transmitter.transmit", return_value=transmission):
+            with patch("digital_modem.metrics.Receiver.receive", return_value=(None, False, {"symbols": np.array([1 - 1j])})):
+                # One incorrect bit and two missing bits.
+                np.testing.assert_array_equal(run_ber_simulation(eb_no_range=[10], num_trials=1), [0.75])
+            with patch("digital_modem.metrics.Receiver.receive", return_value=(None, False, {"symbols": np.array([])})):
+                np.testing.assert_array_equal(run_ber_simulation(eb_no_range=[10], num_trials=1), [1.0])
+        with self.assertRaises(ValueError):
+            run_ber_simulation(num_trials=0)
+
+    def test_cli_dashboard_output(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        import matplotlib.pyplot as plt
+        from main import main
+
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "custom-dashboard.png"
+            with redirect_stdout(StringIO()):
+                result = main(["--seed", "42", "--output", str(path)])
+            self.assertEqual(result, 0)
+            with path.open("rb") as output:
+                self.assertEqual(output.read(8), b"\x89PNG\r\n\x1a\n")
+            self.assertEqual(plt.get_fignums(), [])
+
+    def test_cli_rejects_out_of_range_channel_settings(self):
+        from contextlib import redirect_stderr
+        from io import StringIO
+        from main import main
+
+        for setting in ("1e308", "-1e308", "nan", "inf"):
+            with self.subTest(eb_no_db=setting), redirect_stderr(StringIO()) as error:
+                with self.assertRaises(SystemExit) as raised:
+                    main(["--eb-no-db=" + setting, "--no-dashboard"])
+                self.assertEqual(raised.exception.code, 2)
+                self.assertIn("--eb-no-db must be between -100 and 100", error.getvalue())
+
+    def test_real_seeded_ber_sweep(self):
+        from digital_modem.metrics import run_ber_simulation
+
+        first = run_ber_simulation(eb_no_range=[6], num_trials=1, rng=np.random.default_rng(42))
+        second = run_ber_simulation(eb_no_range=[6], num_trials=1, rng=np.random.default_rng(42))
+        self.assertEqual(first.shape, (1,))
+        self.assertTrue(np.all(np.isfinite(first)))
+        self.assertTrue(np.all((first >= 0) & (first <= 1)))
+        np.testing.assert_array_equal(first, second)

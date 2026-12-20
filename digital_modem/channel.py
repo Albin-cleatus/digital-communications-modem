@@ -2,13 +2,14 @@ import numpy as np
 
 class Channel:
     def __init__(self, eb_no_db=15.0, cfo_hz=0.0, phase_offset_rad=0.0, 
-                 fs=100000.0, timing_delay_samples=0.0, fading_type=None):
+                 fs=100000.0, timing_delay_samples=0.0, fading_type=None, rng=None):
         self.eb_no_db = eb_no_db
         self.cfo_hz = cfo_hz
         self.phase_offset_rad = phase_offset_rad
         self.fs = fs
         self.timing_delay_samples = timing_delay_samples
         self.fading_type = fading_type
+        self.rng = np.random if rng is None else rng
 
     def add_awgn(self, signal, sps, bits_per_symbol, code_rate=1.0):
         """Adds AWGN corresponding to specified Eb/N0."""
@@ -23,7 +24,7 @@ class Channel:
         
         # Generate complex Gaussian noise
         noise_std = np.sqrt(noise_power / 2.0)
-        noise = noise_std * (np.random.randn(len(signal)) + 1j * np.random.randn(len(signal)))
+        noise = noise_std * (self.rng.standard_normal(len(signal)) + 1j * self.rng.standard_normal(len(signal)))
         return signal + noise
 
     def apply_cfo_and_phase(self, signal):
@@ -57,7 +58,7 @@ class Channel:
         return result
 
     def apply_fading(self, signal):
-        """Simulates multipath Rayleigh/Rician fading channel."""
+        """Applies fixed multipath taps and optional block Rayleigh fading."""
         if self.fading_type is None:
             return signal
             
@@ -67,7 +68,7 @@ class Channel:
         faded = np.convolve(signal, taps, mode='full')[:len(signal)]
         
         if self.fading_type.lower() == 'rayleigh':
-            rayleigh_gain = (np.random.randn() + 1j * np.random.randn()) / np.sqrt(2)
+            rayleigh_gain = (self.rng.standard_normal() + 1j * self.rng.standard_normal()) / np.sqrt(2)
             faded = faded * rayleigh_gain
         return faded
 
