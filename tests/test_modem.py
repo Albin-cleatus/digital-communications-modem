@@ -148,15 +148,13 @@ class ModemTests(unittest.TestCase):
         from io import StringIO
         from pathlib import Path
         from tempfile import TemporaryDirectory
-        from unittest.mock import patch
         import matplotlib.pyplot as plt
         from main import main
 
         with TemporaryDirectory() as directory:
             path = Path(directory) / "custom-dashboard.png"
-            with patch("digital_modem.metrics.run_ber_simulation", return_value=np.array([0.4, 0.3, 0.2, 0.1, 0.05, 0.01])):
-                with redirect_stdout(StringIO()):
-                    result = main(["--output", str(path)])
+            with redirect_stdout(StringIO()):
+                result = main(["--seed", "42", "--output", str(path)])
             self.assertEqual(result, 0)
             with path.open("rb") as output:
                 self.assertEqual(output.read(8), b"\x89PNG\r\n\x1a\n")
@@ -173,3 +171,13 @@ class ModemTests(unittest.TestCase):
                     main(["--eb-no-db=" + setting, "--no-dashboard"])
                 self.assertEqual(raised.exception.code, 2)
                 self.assertIn("--eb-no-db must be between -100 and 100", error.getvalue())
+
+    def test_real_seeded_ber_sweep(self):
+        from digital_modem.metrics import run_ber_simulation
+
+        first = run_ber_simulation(eb_no_range=[6], num_trials=1, rng=np.random.default_rng(42))
+        second = run_ber_simulation(eb_no_range=[6], num_trials=1, rng=np.random.default_rng(42))
+        self.assertEqual(first.shape, (1,))
+        self.assertTrue(np.all(np.isfinite(first)))
+        self.assertTrue(np.all((first >= 0) & (first <= 1)))
+        np.testing.assert_array_equal(first, second)
