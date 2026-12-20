@@ -1,5 +1,7 @@
 # Software Digital Communications Modem
 
+[![MIT License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Python checks](https://github.com/Albin-cleatus/digital-communications-modem/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Albin-cleatus/digital-communications-modem/actions/workflows/ci.yml)
+
 An end-to-end software simulation suite of a digital wireless communication link written in Python. This project simulates a complete transmitter, wireless channel impairments (AWGN, Carrier Frequency Offset, Phase Offset, Timing Delay, Multipath Fading), and receiver digital signal processing (DSP) algorithms.
 
 ![Modem Performance Dashboard](modem_dashboard.png)
@@ -46,7 +48,7 @@ README.md            # Documentation
 ## Usage Instructions
 
 ### Prerequisites
-Ensure Python 3.10+ and the required packages are installed:
+Python 3.11 and 3.12 are exercised by CI. Install the required packages:
 ```bash
 python -m venv .venv
 source .venv/bin/activate
@@ -73,4 +75,10 @@ Previously reported demonstration under channel impairments ($E_b/N_0 = 14.0\tex
 python -m unittest discover -s tests -v
 ```
 
-Tests cover bit conversion, RRC normalization, delay alignment and constellation mapping. The dashboard is a sample output, not a guarantee of successful reception for every random noise realization. This is a software baseband simulation; no physical RF hardware results are claimed.
+Tests cover bit conversion, RRC normalization, delay alignment, constellation mapping, length-delimited CRC parsing, and Hamming-distance Viterbi decoding. The dashboard is a sample output, not a guarantee of successful reception for every random noise realization. This is a software baseband simulation; no physical RF hardware results are claimed. Clean-channel BPSK and QPSK packet round trips are covered with and without FEC. 16-QAM mapping is implemented, but full receiver recovery in that mode is experimental and is not a release acceptance gate. The receiver synchronization is tuned for the default 8 samples/symbol and default pulse shape.
+
+## Maintenance and licensing
+
+[Contributing](CONTRIBUTING.md) · [Roadmap](ROADMAP.md) · [Security reporting](SECURITY.md) · [MIT license](LICENSE) · [Provenance](NOTICE.md)
+
+Original repository material is licensed under MIT; external dependencies retain their respective terms. The primary maintainer is Albin Cleatus. Report actual defects with reproducible evidence.
