@@ -11,15 +11,15 @@ class Channel:
         self.fading_type = fading_type
         self.rng = np.random if rng is None else rng
 
-    def add_awgn(self, signal, sps, bits_per_symbol, code_rate=1.0):
-        """Adds AWGN corresponding to specified Eb/N0."""
+    def add_awgn(self, signal, sps, bits_per_symbol, code_rate=1.0, reference_power=None):
+        """Adds AWGN for the specified Eb/N0 and reference sample power."""
         # Calculate SNR from Eb/N0
         # SNR_dB = Eb/N0_dB + 10*log10(bits_per_symbol * code_rate) - 10*log10(sps)
         snr_db = self.eb_no_db + 10 * np.log10(bits_per_symbol * code_rate) - 10 * np.log10(sps)
         snr_linear = 10.0 ** (snr_db / 10.0)
         
         # Calculate signal power
-        signal_power = np.mean(np.abs(signal) ** 2)
+        signal_power = np.mean(np.abs(signal) ** 2) if reference_power is None else reference_power
         noise_power = signal_power / snr_linear
         
         # Generate complex Gaussian noise
@@ -74,8 +74,11 @@ class Channel:
 
     def process(self, signal, sps, bits_per_symbol, code_rate=1.0):
         """Applies all channel impairments sequentially."""
+        # Noise is referenced to transmit power. A deep fade must reduce the
+        # received Eb/N0 rather than reduce noise by the same factor.
+        reference_power = np.mean(np.abs(signal) ** 2)
         rx = self.apply_fading(signal)
         rx = self.apply_timing_delay(rx)
         rx = self.apply_cfo_and_phase(rx)
-        rx = self.add_awgn(rx, sps, bits_per_symbol, code_rate)
+        rx = self.add_awgn(rx, sps, bits_per_symbol, code_rate, reference_power=reference_power)
         return rx

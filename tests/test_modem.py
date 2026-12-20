@@ -72,13 +72,44 @@ class ModemTests(unittest.TestCase):
     def test_clean_channel_packet_roundtrip(self):
         from digital_modem.rx import Receiver
         payload = b"hello modem"
-        for mode in ("BPSK", "QPSK"):
+        for mode in ("BPSK", "QPSK", "16QAM"):
             for fec in (False, True):
                 with self.subTest(modulation=mode, fec=fec):
                     samples, _, _ = Transmitter(modulation=mode, enable_fec=fec).transmit(payload)
                     received, crc, _ = Receiver(modulation=mode, enable_fec=fec).receive(samples)
                     self.assertTrue(crc)
                     self.assertEqual(received, payload)
+
+    def test_packet_acquisition_with_known_cfo_and_gain(self):
+        from digital_modem.rx import Receiver
+        payload = b"engineering modem verification"
+        for mode in ("BPSK", "QPSK", "16QAM"):
+            for sps in (4, 8, 12):
+                for cfo in (-450, 0, 150, 450):
+                    for fec in (False, True):
+                        with self.subTest(mode=mode, sps=sps, cfo=cfo, fec=fec):
+                            tx = Transmitter(modulation=mode, sps=sps, enable_fec=fec)
+                            samples, _, _ = tx.transmit(payload)
+                            channel = Channel(cfo_hz=cfo, phase_offset_rad=0.5)
+                            samples = channel.apply_cfo_and_phase(0.25 * samples)
+                            received, crc, diag = Receiver(modulation=mode, sps=sps, enable_fec=fec).receive(samples)
+                            self.assertEqual((received, crc), (payload, True))
+                            self.assertLessEqual(abs(diag["coarse_cfo"] - cfo), 10)
+                            self.assertEqual(diag["preamble_start"], 50)
+
+    def test_fading_does_not_reduce_reference_noise_power(self):
+        from unittest.mock import patch
+        samples = np.ones(1000, dtype=complex)
+        ordinary = Channel(rng=np.random.default_rng(42)).process(samples, 8, 2)
+        faded_channel = Channel(rng=np.random.default_rng(42))
+        with patch.object(faded_channel, "apply_fading", return_value=0.1 * samples):
+            faded = faded_channel.process(samples, 8, 2)
+        np.testing.assert_allclose(ordinary - samples, faded - 0.1 * samples)
+
+    def test_16qam_theoretical_ber_reference(self):
+        from digital_modem.metrics import theoretical_ber_16qam
+        # Gray nearest-neighbor approximation at 10 dB: (3/8) erfc(2).
+        self.assertAlmostEqual(theoretical_ber_16qam(10), 0.00175415, places=8)
 
     def test_seeded_channel(self):
         samples = np.ones(128, dtype=np.complex128)
@@ -140,6 +171,10 @@ class ModemTests(unittest.TestCase):
                 np.testing.assert_array_equal(run_ber_simulation(eb_no_range=[10], num_trials=1), [0.75])
             with patch("digital_modem.metrics.Receiver.receive", return_value=(None, False, {"symbols": np.array([])})):
                 np.testing.assert_array_equal(run_ber_simulation(eb_no_range=[10], num_trials=1), [1.0])
+                ber, errors, total = run_ber_simulation(eb_no_range=[10], num_trials=1, return_counts=True)
+                np.testing.assert_array_equal(ber, [1.0])
+                np.testing.assert_array_equal(errors, [4])
+                np.testing.assert_array_equal(total, [4])
         with self.assertRaises(ValueError):
             run_ber_simulation(num_trials=0)
 

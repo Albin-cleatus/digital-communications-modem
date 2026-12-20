@@ -11,16 +11,18 @@ def theoretical_ber_qpsk(eb_no_db):
     return 0.5 * erfc(np.sqrt(eb_no_linear))
 
 def theoretical_ber_16qam(eb_no_db):
-    """Calculates theoretical BER for 16-QAM in AWGN."""
+    """Nearest-neighbor approximation of Gray-coded 16-QAM BER in AWGN."""
     eb_no_linear = 10.0 ** (eb_no_db / 10.0)
-    return (3.0 / 8.0) * erfc(np.sqrt((4.0 / 5.0) * eb_no_linear))
+    return (3.0 / 8.0) * erfc(np.sqrt((2.0 / 5.0) * eb_no_linear))
 
-def run_ber_simulation(modulation='QPSK', eb_no_range=np.arange(0, 12, 2), num_trials=3, rng=None):
+def run_ber_simulation(modulation='QPSK', eb_no_range=np.arange(0, 12, 2), num_trials=3, rng=None, return_counts=False):
     """Runs Monte Carlo simulation for empirical BER vs Eb/N0."""
     if num_trials <= 0:
         raise ValueError("num_trials must be positive.")
     modulation = modulation.upper()
     empirical_ber = []
+    error_counts = []
+    bit_counts = []
     
     payload = b"Hello Digital Communications Modem Benchmark Test Payload 2026!"
     bits_per_symbol = 2 if modulation == 'QPSK' else (4 if modulation == '16QAM' else 1)
@@ -48,7 +50,11 @@ def run_ber_simulation(modulation='QPSK', eb_no_range=np.arange(0, 12, 2), num_t
             total_bits += len(tx_bits)
         ber = total_bit_errors / total_bits
         empirical_ber.append(ber)
+        error_counts.append(total_bit_errors)
+        bit_counts.append(total_bits)
         
+    if return_counts:
+        return np.array(empirical_ber), np.array(error_counts), np.array(bit_counts)
     return np.array(empirical_ber)
 
 def plot_modem_dashboard(payload_sent, payload_rcvd, diag, save_path="modem_dashboard.png", rng=None):
@@ -59,7 +65,7 @@ def plot_modem_dashboard(payload_sent, payload_rcvd, diag, save_path="modem_dash
     # Plot 1: Received vs Synced Constellation
     ax1 = axes[0, 0]
     sps = diag.get("samples_per_symbol", 8)
-    raw_syms = diag["mf_signal"][::sps]
+    raw_syms = diag["mf_signal"][diag["preamble_start"]::sps]
     synced_syms = diag["symbols"]
     ax1.scatter(raw_syms.real, raw_syms.imag, alpha=0.3, color='red', label='Before Carrier Sync', s=15)
     ax1.scatter(synced_syms.real, synced_syms.imag, alpha=0.7, color='blue', label='After Sync (Recovered)', s=15)
@@ -81,7 +87,7 @@ def plot_modem_dashboard(payload_sent, payload_rcvd, diag, save_path="modem_dash
 
     # Plot 3: Eye Diagram
     ax3 = axes[1, 0]
-    mf_signal = diag["mf_signal"]
+    mf_signal = diag["mf_signal"][diag["preamble_start"]:]
     num_traces = min(100, len(mf_signal) // (2 * sps))
     for i in range(num_traces):
         trace = mf_signal[i * 2 * sps : (i + 1) * 2 * sps].real
@@ -94,11 +100,15 @@ def plot_modem_dashboard(payload_sent, payload_rcvd, diag, save_path="modem_dash
     # Plot 4: BER vs Eb/N0 Curve
     ax4 = axes[1, 1]
     eb_no_range = np.arange(0, 12, 2)
-    emp_ber = run_ber_simulation('QPSK', eb_no_range, num_trials=3, rng=rng)
+    emp_ber, errors, bit_counts = run_ber_simulation('QPSK', eb_no_range, num_trials=3, rng=rng, return_counts=True)
     theo_ber = theoretical_ber_qpsk(eb_no_range)
     
     ax4.semilogy(eb_no_range, theo_ber, 'k--', label='Theoretical QPSK (AWGN)', linewidth=2)
-    ax4.semilogy(eb_no_range, emp_ber, 'ro-', label='Empirical frame BER (3 trials)', linewidth=2)
+    ax4.semilogy(eb_no_range, np.where(errors > 0, emp_ber, np.nan), 'ro-', label='Empirical frame BER (3 trials)', linewidth=2)
+    zero = errors == 0
+    if np.any(zero):
+        ax4.semilogy(eb_no_range[zero], 1 / bit_counts[zero], 'rv', fillstyle='none',
+                     label='Zero errors (1/N reference)')
     ax4.set_title("Bit Error Rate (BER) vs. Eb/N0")
     ax4.set_xlabel("Eb/N0 (dB)")
     ax4.set_ylabel("Bit Error Rate (BER)")

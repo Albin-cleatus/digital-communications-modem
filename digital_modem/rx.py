@@ -23,7 +23,7 @@ class CostasLoop:
         self.phase = 0.0
         self.freq = 0.0
 
-    def process(self, samples, modulation='QPSK'):
+    def process(self, samples, modulation='QPSK', sps=1, sample_offset=0):
         out = np.zeros(len(samples), dtype=np.complex128)
         phase_history = []
         freq_history = []
@@ -32,23 +32,25 @@ class CostasLoop:
             sample = samples[i] * np.exp(-1j * self.phase)
             out[i] = sample
 
-            if modulation == 'BPSK':
-                error = sample.real * sample.imag
-            elif modulation == 'QPSK':
-                i_sign = np.sign(sample.real) if sample.real != 0 else 1.0
-                q_sign = np.sign(sample.imag) if sample.imag != 0 else 1.0
-                error = i_sign * sample.imag - q_sign * sample.real
-            elif modulation == '16QAM':
-                i_dec = np.round(sample.real * np.sqrt(10.0) / 2.0)
-                q_dec = np.round(sample.imag * np.sqrt(10.0) / 2.0)
-                error = i_dec * sample.imag - q_dec * sample.real
-            else:
-                error = sample.real * sample.imag
-
-            error = np.clip(error, -2.0, 2.0)
-
-            self.freq += self.beta * error
-            self.phase += self.freq + self.alpha * error
+            # The detector uses symbol decisions, while phase is advanced at
+            # every sample so the diagnostic waveform remains sample-aligned.
+            if i >= sample_offset and (i - sample_offset) % sps == 0:
+                i_sign = 1 if sample.real >= 0 else -1
+                q_sign = 1 if sample.imag >= 0 else -1
+                if modulation == 'BPSK':
+                    decision = i_sign
+                elif modulation == 'QPSK':
+                    decision = (i_sign + 1j * q_sign) / np.sqrt(2.0)
+                elif modulation == '16QAM':
+                    i_level = 1 if abs(sample.real) < 2 / np.sqrt(10.0) else 3
+                    q_level = 1 if abs(sample.imag) < 2 / np.sqrt(10.0) else 3
+                    decision = (i_sign * i_level + 1j * q_sign * q_level) / np.sqrt(10.0)
+                else:
+                    raise ValueError(f"Unsupported modulation: {modulation}")
+                error = np.angle(sample * np.conj(decision))
+                self.freq += self.beta * error / sps
+                self.phase += self.alpha * error
+            self.phase += self.freq
             self.phase = (self.phase + np.pi) % (2 * np.pi) - np.pi
 
             phase_history.append(self.phase)
@@ -119,38 +121,56 @@ class Receiver:
         self.modulation = modulation.upper()
         if self.modulation not in ("BPSK", "QPSK", "16QAM"):
             raise ValueError(f"Unsupported modulation: {self.modulation}")
+        if not np.isfinite(fs) or fs <= 0:
+            raise ValueError("Sample rate must be finite and positive.")
         self.sps = sps
         self.rrc_alpha = rrc_alpha
         self.rrc_taps = rrc_taps
         self.enable_fec = enable_fec
         self.fs = fs
         self.rrc_filter = generate_rrc_filter(self.rrc_alpha, self.sps, self.rrc_taps)
-        self.costas_loop = CostasLoop(loop_bw=0.005)
+        self.costas_loop = CostasLoop(loop_bw=0.04)
         self.viterbi_decoder = ViterbiDecoder() if enable_fec else None
-        self.tx_helper = Transmitter(modulation=self.modulation, sps=self.sps, enable_fec=self.enable_fec)
+        self.tx_helper = Transmitter(modulation=self.modulation, sps=self.sps,
+                                     rrc_alpha=self.rrc_alpha, rrc_taps=self.rrc_taps,
+                                     enable_fec=self.enable_fec)
 
     def match_filter(self, signal):
-        return np.convolve(signal, self.rrc_filter, mode='same')
+        delay = (self.rrc_taps - 1) // 2
+        return np.convolve(signal, self.rrc_filter, mode='full')[delay:delay + len(signal)]
 
     def estimate_coarse_cfo(self, signal):
         """Coarse CFO estimation via preamble frequency search."""
-        preamble_syms = self.tx_helper.map_symbols(PREAMBLE_BITS)
-        t = np.arange(len(signal)) / self.fs
-        
-        freq_grid = np.arange(-500, 500, 5) # Search grid in Hz
-        best_corr = 0
-        best_cfo = 0.0
-        
-        for f in freq_grid:
-            derotated = signal * np.exp(-1j * 2 * np.pi * f * t)
-            downsampled = derotated[::self.sps]
-            c = np.abs(np.correlate(downsampled, preamble_syms, mode='full'))
-            max_c = np.max(c)
-            if max_c > best_corr:
-                best_corr = max_c
-                best_cfo = f
+        _, cfo, _ = self._estimate_preamble(signal)
+        return cfo
 
-        return best_cfo
+    def _estimate_preamble(self, signal):
+        """Fit the known preamble in the expected timing window."""
+        preamble_syms = self.tx_helper.map_symbols(PREAMBLE_BITS)
+        group_delay = (self.rrc_taps - 1) // 2
+        offsets = np.arange(len(preamble_syms)) * self.sps
+        radius = self.sps + 2
+        starts = np.arange(max(0, group_delay - radius),
+                           min(group_delay + radius + 1, len(signal) - offsets[-1]))
+        if not starts.size:
+            raise ValueError("No complete preamble in the expected sample window.")
+        observed = signal[starts[:, None] + offsets]
+        freq_grid = np.arange(-500, 501, 5)
+        rotations = np.exp(-1j * 2 * np.pi * offsets[:, None] * freq_grid[None, :] / self.fs)
+        correlations = (observed * np.conj(preamble_syms)) @ rotations
+        energy = np.sum(np.abs(observed) ** 2, axis=1)[:, None]
+        scores = np.divide(np.abs(correlations) ** 2, energy,
+                           out=np.zeros_like(correlations.real), where=energy > 0)
+        if not np.any(scores):
+            raise ValueError("No complete preamble could be correlated in the expected sample window.")
+        timing, frequency = np.unravel_index(scores.argmax(), scores.shape)
+        start = int(starts[timing])
+        cfo = float(freq_grid[frequency])
+        gain = correlations[timing, frequency] / np.vdot(preamble_syms, preamble_syms)
+        # The search used time relative to the candidate start. Translate gain
+        # to the global sample origin used by the CFO correction below.
+        gain *= np.exp(-1j * 2 * np.pi * cfo * start / self.fs)
+        return start, cfo, gain
 
     def demap_symbols(self, symbols):
         bits = []
@@ -206,35 +226,16 @@ class Receiver:
         # Step 1: Matched Filtering
         mf_signal = self.match_filter(rx_signal)
 
-        # Step 2: Coarse CFO Estimation & Correction
-        coarse_cfo = self.estimate_coarse_cfo(mf_signal)
+        # Steps 2–3: Joint CFO, timing and complex gain estimation using only
+        # samples in the expected preamble window.
+        best_sample, coarse_cfo, gain = self._estimate_preamble(mf_signal)
         t = np.arange(len(mf_signal)) / self.fs
-        coarse_corrected = mf_signal * np.exp(-1j * 2 * np.pi * coarse_cfo * t)
-
-        # Step 3: Preamble Cross Correlation to find optimal sample index and initial phase
+        coarse_corrected = mf_signal * np.exp(-1j * 2 * np.pi * coarse_cfo * t) / gain
         num_p_syms = len(preamble_syms)
 
-        best_sample = 0
-        best_corr = 0
-        best_phase = 0.0
-
-        search_radius = self.sps + 2
-        for sample_idx in range(max(0, group_delay - search_radius), group_delay + search_radius):
-            syms_test = coarse_corrected[sample_idx::self.sps][:num_p_syms]
-            if len(syms_test) != num_p_syms:
-                continue
-            corr_val = np.sum(syms_test * np.conj(preamble_syms))
-            if np.abs(corr_val) > best_corr:
-                best_corr = np.abs(corr_val)
-                best_sample = sample_idx
-                best_phase = np.angle(corr_val)
-
-        if best_corr == 0:
-            raise ValueError("No complete preamble could be correlated in the expected sample window.")
-
-        # Step 4: De-rotate initial phase & Costas Loop fine carrier tracking
-        derotated = coarse_corrected * np.exp(-1j * best_phase)
-        synced_signal, phase_hist, freq_hist = self.costas_loop.process(derotated, self.modulation)
+        # Step 4: Fine carrier tracking at symbol decision instants.
+        synced_signal, phase_hist, freq_hist = self.costas_loop.process(
+            coarse_corrected, self.modulation, self.sps, best_sample)
 
         # Step 5: Downsample and extract payload
         symbols = synced_signal[best_sample :: self.sps]

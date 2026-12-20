@@ -15,15 +15,14 @@ An end-to-end software simulation of a digital wireless communication link writt
   * **Pulse Shaping:** Root-Raised Cosine (RRC) filter ($\alpha=0.35$).
 
 * **Channel Engine:**
-  * Additive White Gaussian Noise (AWGN) calibrated to target $E_b/N_0$ (dB).
+  * Additive White Gaussian Noise (AWGN) calibrated to nominal transmit $E_b/N_0$ (dB). Fading lowers received signal energy without lowering receiver noise power.
   * Carrier Frequency Offset (CFO) and static Phase Offset simulation.
   * Fractional sample timing delay, fixed multipath taps and optional block Rayleigh fading models.
 
 * **Receiver DSP Pipeline:**
   * **Matched Filter:** RRC matched filtering to maximize SNR.
-  * **Coarse Frequency Offset Estimation:** Preamble frequency search and baseband de-rotation.
-  * **Frame Synchronization:** Sample-accurate Barker cross-correlation preamble detection.
-  * **Fine Carrier Tracking:** 2nd-Order Costas Loop Phase-Locked Loop (PLL).
+  * **Coarse Acquisition:** Joint preamble timing, frequency search (−500 to +500 Hz in 5 Hz steps) and complex gain estimation in the expected frame-start window.
+  * **Fine Carrier Tracking:** Second-order decision-directed carrier loop updated at symbol sampling instants.
   * **Viterbi Decoder:** Hard-decision Viterbi decoder for convolutional code recovery.
   * **Data Validation:** Automatic CRC32 checksum verification.
 
@@ -75,7 +74,7 @@ For a quick verification without plotting or a BER sweep:
 python main.py --seed 42 --no-dashboard
 ```
 
-Use `--eb-no-db` (−100 to 100 dB) to vary channel noise and `--help` to list options. Seeded channel noise and dashboard sweeps are repeatable within the same numerical environment. Processing times vary. Use a separate `--output` path to preserve the checked-in sample dashboard. The dashboard compares a small uncoded simulated frame-bit error-rate sweep (including overhead, with missing expected bits counted as errors) with ideal uncoded QPSK in AWGN. It is an engineering illustration.
+Use `--eb-no-db` (−100 to 100 dB) to vary channel noise and `--help` to list options. Seeded channel noise and dashboard sweeps are repeatable within the same numerical environment. Processing times vary. Use a separate `--output` path to preserve the checked-in sample dashboard. The dashboard compares a small uncoded simulated frame-bit error-rate sweep (including overhead, with missing expected bits counted as errors) with ideal uncoded QPSK in AWGN. A zero-observed-error point is shown as an open downward triangle at the one-error-in-N-bit reference level. It is an engineering illustration; reliable low BER estimates require substantially more independent frames and a confidence analysis.
 
 ## Regression tests
 
@@ -83,7 +82,7 @@ Use `--eb-no-db` (−100 to 100 dB) to vary channel noise and `--help` to list o
 python -m unittest discover -s tests -v
 ```
 
-Tests cover bit conversion, RRC normalization, delay alignment, constellation mapping, length-delimited CRC parsing, Hamming-distance Viterbi decoding, seeded channel reproducibility, packet receiver state, and deterministic CLI acceptance and failure reporting. The dashboard is a sample output, not a guarantee of successful reception for every random noise realization. This is a software baseband simulation; no physical RF hardware results are claimed. Clean-channel BPSK and QPSK packet round trips are covered with and without FEC. 16-QAM mapping is implemented, but full receiver recovery in that mode is experimental and is not a release acceptance gate. The receiver synchronization is tuned for the default 8 samples/symbol and default pulse shape.
+Tests cover bit conversion, RRC normalization, delay alignment, constellation mapping, length-delimited CRC parsing, Hamming-distance Viterbi decoding, seeded channel reproducibility, packet receiver state, and deterministic CLI acceptance and failure reporting. Clean-channel packet recovery is verified for BPSK, QPSK and 16-QAM at 4, 8 and 12 samples/symbol, with and without FEC, with carrier offsets of −450, 0, 150 and 450 Hz and a complex gain of amplitude 0.25 and phase 0.5 radians. This is 72 deterministic acquisition cases, plus the original clean round-trip and noisy QPSK CLI tests. The receiver uses a finite, expected packet-start window and does not perform blind burst detection or sample-clock recovery. The short preamble limits frequency and gain estimation accuracy in noise, particularly for 16-QAM. Multipath equalization, robust noisy 16-QAM acquisition and RF hardware verification remain untested engineering work.
 
 ## Maintenance and licensing
 
