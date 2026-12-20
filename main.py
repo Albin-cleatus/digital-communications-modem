@@ -1,82 +1,78 @@
-import sys
+import argparse
 import time
+
 import numpy as np
-from digital_modem.tx import Transmitter
+
 from digital_modem.channel import Channel
-from digital_modem.rx import Receiver
 from digital_modem.metrics import plot_modem_dashboard
+from digital_modem.rx import Receiver
+from digital_modem.tx import Transmitter
 
-def main():
-    print("=" * 70)
-    print("       SOFTWARE DIGITAL COMMUNICATIONS MODEM PIPELINE SIMULATOR       ")
-    print("=" * 70)
 
-    # 1. Configuration Parameters
-    modulation = 'QPSK'
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Run the QPSK modem and report packet recovery.")
+    parser.add_argument("--seed", type=int, default=42, help="Nonnegative random seed (default: 42).")
+    parser.add_argument("--eb-no-db", type=float, default=14.0, help="Channel Eb/N0 in dB (default: 14).")
+    parser.add_argument("--output", default="modem_dashboard.png", help="Output path for the dashboard PNG.")
+    parser.add_argument("--no-dashboard", action="store_true", help="Skip the dashboard and Monte Carlo sweep.")
+    args = parser.parse_args(argv)
+    if args.seed < 0:
+        parser.error("--seed must be nonnegative")
+    if not np.isfinite(args.eb_no_db):
+        parser.error("--eb-no-db must be finite")
+
+    modulation = "QPSK"
     sps = 8
-    eb_no_db = 14.0
-    cfo_hz = 150.0  # 150 Hz Carrier Frequency Offset
-    phase_offset_rad = 0.5  # ~28 degrees initial phase offset
-    enable_fec = True
+    cfo_hz = 150.0
+    phase_offset_rad = 0.5
+    rng = np.random.default_rng(args.seed)
 
     payload = (
         b"Signal Processing & Communications Software Simulation Suite 2026. "
         b"Testing end-to-end packet transmission with Barker 13 preamble sync, "
-        b"Costas Loop carrier recovery, Gardner timing loop, and Viterbi decoding!"
+        b"Costas Loop carrier recovery and Viterbi decoding!"
     )
 
-    print(f"[*] Payload Size: {len(payload)} bytes ({len(payload) * 8} bits)")
-    print(f"[*] Configuration: Modulation={modulation}, SPS={sps}, Eb/N0={eb_no_db}dB")
-    print(f"[*] Channel Impairments: CFO={cfo_hz}Hz, Phase Offset={phase_offset_rad:.2f} rad, FEC={enable_fec}\n")
-
-    # 2. Instantiate Transmitter
-    print("[1] Executing Transmitter Chain...")
-    tx = Transmitter(modulation=modulation, sps=sps, enable_fec=enable_fec)
-    t0 = time.time()
-    tx_signal, tx_symbols, tx_bits = tx.transmit(payload)
-    t_tx = time.time() - t0
-    print(f"    -> Transmitted Frame Size: {len(tx_bits)} bits, {len(tx_symbols)} symbols, {len(tx_signal)} baseband samples")
-    print(f"    -> TX Processing Time: {t_tx*1000:.2f} ms")
-
-    # 3. Instantiate Channel
-    print("\n[2] Applying Channel Impairments...")
-    channel = Channel(eb_no_db=eb_no_db, cfo_hz=cfo_hz, phase_offset_rad=phase_offset_rad, fs=100000.0)
-    bits_per_sym = 2 if modulation == 'QPSK' else (4 if modulation == '16QAM' else 1)
-    code_rate = 0.5 if enable_fec else 1.0
-    rx_signal = channel.process(tx_signal, sps=sps, bits_per_symbol=bits_per_sym, code_rate=code_rate)
-    print("    -> Applied AWGN, Carrier Frequency Offset, and Phase Offset successfully.")
-
-    # 4. Instantiate Receiver
-    print("\n[3] Executing Receiver Chain (DSP)...")
-    rx = Receiver(modulation=modulation, sps=sps, enable_fec=enable_fec)
-    t0 = time.time()
-    rx_payload, crc_passed, diag = rx.receive(rx_signal)
-    t_rx = time.time() - t0
-
-    print(f"    -> RX Processing Time: {t_rx*1000:.2f} ms")
-    print(f"    -> Preamble Detected at Symbol Index: {diag['preamble_start']}")
-    print(f"    -> CRC32 Checksum Passed: {crc_passed}")
-
-    # 5. Output Results & Verification
-    print("\n" + "=" * 70)
-    print("                      TRANSMISSION RESULTS                            ")
     print("=" * 70)
-    if rx_payload is not None:
-        try:
-            decoded_text = rx_payload.decode('utf-8', errors='replace')
-            print(f"[+] Recovered Payload Text:\n\"{decoded_text}\"\n")
-            if rx_payload == payload:
-                print("SUCCESS: Recovered payload is 100% IDENTICAL to original payload!")
-            else:
-                print("WARNING: Payload recovered with bit errors.")
-        except Exception as e:
-            print(f"[-] Payload Raw Bytes: {rx_payload}")
-    else:
-        print("[-] Receiver failed to decode payload.")
+    print("       SOFTWARE DIGITAL COMMUNICATIONS MODEM PIPELINE SIMULATOR")
+    print("=" * 70)
+    print(f"Payload: {len(payload)} bytes")
+    print(f"Modulation={modulation}, SPS={sps}, Eb/N0={args.eb_no_db} dB, seed={args.seed}")
+    print(f"CFO={cfo_hz} Hz, phase offset={phase_offset_rad:.2f} rad, FEC=True")
 
-    # 6. Generate Plot Dashboard
-    print("\n[*] Generating Performance Dashboard Plot...")
-    plot_modem_dashboard(payload, rx_payload, diag, save_path="modem_dashboard.png")
+    tx = Transmitter(modulation=modulation, sps=sps, enable_fec=True)
+    started = time.perf_counter()
+    tx_signal, tx_symbols, tx_bits = tx.transmit(payload)
+    print(f"TX frame: {len(tx_bits)} bits, {len(tx_symbols)} symbols, {len(tx_signal)} samples")
+    print(f"TX processing time: {(time.perf_counter() - started) * 1000:.2f} ms")
+
+    channel = Channel(
+        eb_no_db=args.eb_no_db, cfo_hz=cfo_hz, phase_offset_rad=phase_offset_rad,
+        fs=100000.0, rng=rng,
+    )
+    rx_signal = channel.process(tx_signal, sps=sps, bits_per_symbol=2, code_rate=0.5)
+
+    rx = Receiver(modulation=modulation, sps=sps, enable_fec=True)
+    started = time.perf_counter()
+    rx_payload, crc_passed, diag = rx.receive(rx_signal)
+    print(f"RX processing time: {(time.perf_counter() - started) * 1000:.2f} ms")
+    print(f"Preamble sample index: {diag['preamble_start']}")
+    print(f"CRC32 checksum passed: {crc_passed}")
+    payload_matches = rx_payload == payload
+    print(f"Payload bit-exact match: {payload_matches}")
+    if rx_payload is not None:
+        print(f"Recovered payload: {rx_payload.decode('utf-8', errors='replace')}")
+
+    success = bool(crc_passed and payload_matches)
+    if success:
+        print("SUCCESS: Recovered payload is identical and CRC32 passed.")
+    else:
+        print("FAILURE: The receiver did not recover a valid matching packet.")
+
+    if not args.no_dashboard:
+        plot_modem_dashboard(payload, rx_payload, diag, save_path=args.output, rng=rng)
+    return 0 if success else 1
+
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

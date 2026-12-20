@@ -15,7 +15,7 @@ def theoretical_ber_16qam(eb_no_db):
     eb_no_linear = 10.0 ** (eb_no_db / 10.0)
     return (3.0 / 8.0) * erfc(np.sqrt((4.0 / 5.0) * eb_no_linear))
 
-def run_ber_simulation(modulation='QPSK', eb_no_range=np.arange(0, 12, 2), num_trials=3):
+def run_ber_simulation(modulation='QPSK', eb_no_range=np.arange(0, 12, 2), num_trials=3, rng=None):
     """Runs Monte Carlo simulation for empirical BER vs Eb/N0."""
     empirical_ber = []
     
@@ -28,7 +28,7 @@ def run_ber_simulation(modulation='QPSK', eb_no_range=np.arange(0, 12, 2), num_t
         
         for _ in range(num_trials):
             tx = Transmitter(modulation=modulation, enable_fec=False)
-            channel = Channel(eb_no_db=eb_no, cfo_hz=0.0, phase_offset_rad=0.0)
+            channel = Channel(eb_no_db=eb_no, cfo_hz=0.0, phase_offset_rad=0.0, rng=rng)
             rx = Receiver(modulation=modulation, enable_fec=False)
             
             tx_signal, tx_symbols, tx_bits = tx.transmit(payload)
@@ -53,14 +53,15 @@ def run_ber_simulation(modulation='QPSK', eb_no_range=np.arange(0, 12, 2), num_t
         
     return np.array(empirical_ber)
 
-def plot_modem_dashboard(payload_sent, payload_rcvd, diag, save_path="modem_dashboard.png"):
+def plot_modem_dashboard(payload_sent, payload_rcvd, diag, save_path="modem_dashboard.png", rng=None):
     """Generates comprehensive diagnostic dashboard plot."""
     fig, axes = plt.subplots(2, 2, figsize=(14, 10))
     fig.suptitle("Software Digital Communications Modem Performance Dashboard", fontsize=16, fontweight='bold')
 
     # Plot 1: Received vs Synced Constellation
     ax1 = axes[0, 0]
-    raw_syms = diag["mf_signal"][::8]
+    sps = diag.get("samples_per_symbol", 8)
+    raw_syms = diag["mf_signal"][::sps]
     synced_syms = diag["symbols"]
     ax1.scatter(raw_syms.real, raw_syms.imag, alpha=0.3, color='red', label='Before Carrier Sync', s=15)
     ax1.scatter(synced_syms.real, synced_syms.imag, alpha=0.7, color='blue', label='After Sync (Recovered)', s=15)
@@ -83,7 +84,6 @@ def plot_modem_dashboard(payload_sent, payload_rcvd, diag, save_path="modem_dash
     # Plot 3: Eye Diagram
     ax3 = axes[1, 0]
     mf_signal = diag["mf_signal"]
-    sps = 8
     num_traces = min(100, len(mf_signal) // (2 * sps))
     for i in range(num_traces):
         trace = mf_signal[i * 2 * sps : (i + 1) * 2 * sps].real
@@ -96,11 +96,11 @@ def plot_modem_dashboard(payload_sent, payload_rcvd, diag, save_path="modem_dash
     # Plot 4: BER vs Eb/N0 Curve
     ax4 = axes[1, 1]
     eb_no_range = np.arange(0, 12, 2)
-    emp_ber = run_ber_simulation('QPSK', eb_no_range, num_trials=3)
+    emp_ber = run_ber_simulation('QPSK', eb_no_range, num_trials=3, rng=rng)
     theo_ber = theoretical_ber_qpsk(eb_no_range)
     
     ax4.semilogy(eb_no_range, theo_ber, 'k--', label='Theoretical QPSK (AWGN)', linewidth=2)
-    ax4.semilogy(eb_no_range, emp_ber, 'ro-', label='Empirical Modem Simulation', linewidth=2)
+    ax4.semilogy(eb_no_range, emp_ber, 'ro-', label='Empirical frame BER (3 trials)', linewidth=2)
     ax4.set_title("Bit Error Rate (BER) vs. Eb/N0")
     ax4.set_xlabel("Eb/N0 (dB)")
     ax4.set_ylabel("Bit Error Rate (BER)")

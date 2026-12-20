@@ -79,3 +79,50 @@ class ModemTests(unittest.TestCase):
                     received, crc, _ = Receiver(modulation=mode, enable_fec=fec).receive(samples)
                     self.assertTrue(crc)
                     self.assertEqual(received, payload)
+
+    def test_seeded_channel(self):
+        samples = np.ones(128, dtype=np.complex128)
+        first = Channel(fading_type="rayleigh", rng=np.random.default_rng(42)).process(samples, 8, 2)
+        second = Channel(fading_type="rayleigh", rng=np.random.default_rng(42)).process(samples, 8, 2)
+        different = Channel(fading_type="rayleigh", rng=np.random.default_rng(43)).process(samples, 8, 2)
+        np.testing.assert_array_equal(first, second)
+        self.assertFalse(np.array_equal(first, different))
+
+    def test_packet_receiver_state_and_validation(self):
+        from digital_modem.rx import Receiver
+        payload = b"repeat packet"
+        tx = Transmitter(enable_fec=False)
+        rx = Receiver(enable_fec=False)
+        samples, _, _ = tx.transmit(payload)
+        first = rx.receive(samples)
+        repeated = rx.receive(samples)
+        self.assertEqual(first[:2], (payload, True))
+        self.assertEqual(repeated[:2], first[:2])
+        np.testing.assert_array_equal(repeated[2]["phase_hist"], first[2]["phase_hist"])
+        for invalid in (np.array([]), np.zeros(100), np.array([np.nan]), np.ones((2, 2)), np.ones(1)):
+            with self.assertRaises(ValueError):
+                rx.receive(invalid)
+
+    def test_cli_default_packet(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from main import main
+
+        output = StringIO()
+        with redirect_stdout(output):
+            result = main(["--seed", "42", "--no-dashboard"])
+        self.assertEqual(result, 0, output.getvalue())
+        self.assertIn("Payload bit-exact match: True", output.getvalue())
+        self.assertIn("CRC32 checksum passed: True", output.getvalue())
+
+    def test_cli_fails_when_crc_fails(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from unittest.mock import patch
+        from main import main
+
+        with patch("main.Receiver.receive", return_value=(None, False, {"preamble_start": 50})):
+            with redirect_stdout(StringIO()) as output:
+                result = main(["--no-dashboard"])
+        self.assertEqual(result, 1)
+        self.assertIn("FAILURE", output.getvalue())

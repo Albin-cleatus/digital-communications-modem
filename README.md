@@ -2,7 +2,7 @@
 
 [![MIT License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Python checks](https://github.com/Albin-cleatus/digital-communications-modem/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Albin-cleatus/digital-communications-modem/actions/workflows/ci.yml)
 
-An end-to-end software simulation suite of a digital wireless communication link written in Python. This project simulates a complete transmitter, wireless channel impairments (AWGN, Carrier Frequency Offset, Phase Offset, Timing Delay, Multipath Fading), and receiver digital signal processing (DSP) algorithms.
+An end-to-end software simulation of a digital wireless communication link written in Python. This project simulates a complete transmitter, wireless channel impairments (AWGN, Carrier Frequency Offset, Phase Offset, Timing Delay, Multipath Fading), and receiver digital signal processing (DSP) algorithms.
 
 ![Modem Performance Dashboard](modem_dashboard.png)
 
@@ -17,7 +17,7 @@ An end-to-end software simulation suite of a digital wireless communication link
 * **Channel Engine:**
   * Additive White Gaussian Noise (AWGN) calibrated to target $E_b/N_0$ (dB).
   * Carrier Frequency Offset (CFO) and static Phase Offset simulation.
-  * Fractional sample timing delay and multipath Rayleigh fading models.
+  * Fractional sample timing delay, fixed multipath taps and optional block Rayleigh fading models.
 
 * **Receiver DSP Pipeline:**
   * **Matched Filter:** RRC matched filtering to maximize SNR.
@@ -55,19 +55,27 @@ source .venv/bin/activate
 python -m pip install -r requirements.txt
 ```
 
+For Windows PowerShell, activate the environment with `.venv\Scripts\Activate.ps1`.
+
 ### Running the End-to-End Simulation
-To execute the modem pipeline and generate performance diagnostic plots:
+Execute the default QPSK/FEC modem pipeline and generate diagnostic plots:
 ```bash
-python3 main.py
+python main.py --seed 42 --output modem_dashboard.png
 ```
 
 ---
 
-## Technical Performance
+## Reproducible packet demonstration
 
-Previously reported demonstration under channel impairments ($E_b/N_0 = 14.0\text{ dB}$, CFO = $150.0\text{ Hz}$, Phase Offset = $0.50\text{ rad}$):
-* **Payload Recovery:** $100\%$ bit-exact match.
-* **CRC32 Checksum:** Validated (`True`).
+The default seed is 42. The default experiment uses $E_b/N_0 = 14.0\text{ dB}$, CFO = $150.0\text{ Hz}$ and phase offset = $0.50\text{ rad}$. The CLI reports the CRC32 result and byte-for-byte payload comparison and exits with code 0 only when both pass. Other noise realizations or lower signal quality can fail packet recovery.
+
+For a quick verification without plotting or a BER sweep:
+
+```bash
+python main.py --seed 42 --no-dashboard
+```
+
+Use `--eb-no-db` to vary channel noise and `--help` to list options. Seeded channel noise and dashboard sweeps are repeatable within the same numerical environment. Processing times vary. Use a separate `--output` path to preserve the checked-in sample dashboard. The dashboard compares a small uncoded simulated frame-bit error-rate sweep (including overhead) with ideal uncoded QPSK in AWGN. It is an engineering illustration.
 
 ## Regression tests
 
@@ -75,7 +83,7 @@ Previously reported demonstration under channel impairments ($E_b/N_0 = 14.0\tex
 python -m unittest discover -s tests -v
 ```
 
-Tests cover bit conversion, RRC normalization, delay alignment, constellation mapping, length-delimited CRC parsing, and Hamming-distance Viterbi decoding. The dashboard is a sample output, not a guarantee of successful reception for every random noise realization. This is a software baseband simulation; no physical RF hardware results are claimed. Clean-channel BPSK and QPSK packet round trips are covered with and without FEC. 16-QAM mapping is implemented, but full receiver recovery in that mode is experimental and is not a release acceptance gate. The receiver synchronization is tuned for the default 8 samples/symbol and default pulse shape.
+Tests cover bit conversion, RRC normalization, delay alignment, constellation mapping, length-delimited CRC parsing, Hamming-distance Viterbi decoding, seeded channel reproducibility, packet receiver state, and deterministic CLI acceptance and failure reporting. The dashboard is a sample output, not a guarantee of successful reception for every random noise realization. This is a software baseband simulation; no physical RF hardware results are claimed. Clean-channel BPSK and QPSK packet round trips are covered with and without FEC. 16-QAM mapping is implemented, but full receiver recovery in that mode is experimental and is not a release acceptance gate. The receiver synchronization is tuned for the default 8 samples/symbol and default pulse shape.
 
 ## Maintenance and licensing
 
