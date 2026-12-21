@@ -18,6 +18,7 @@ An end-to-end software simulation of a digital wireless communication link writt
   * Additive White Gaussian Noise (AWGN) calibrated to nominal transmit $E_b/N_0$ (dB). Fading lowers received signal energy without lowering receiver noise power.
   * Carrier Frequency Offset (CFO) and static Phase Offset simulation.
   * Fractional sample timing delay, fixed multipath taps and optional block Rayleigh fading models.
+  * The Python channel API accepts `fading_type=None`, `"multipath"`, or `"rayleigh"` (case-insensitive). Invalid channel settings, unsupported fading modes, nonfinite samples, invalid rates and nonrepresentable SNR/power raise `ValueError` instead of silently producing incorrect channel output.
 
 * **Receiver DSP Pipeline:**
   * **Matched Filter:** RRC matched filtering to maximize SNR.
