@@ -36,14 +36,16 @@ class Channel:
             raise ValueError("AWGN signal-to-noise ratio exceeds the representable numerical range.")
         
         # Calculate signal power
-        with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
-            signal_power = np.mean(np.abs(signal) ** 2) if reference_power is None else reference_power
+        with np.errstate(over="ignore", under="ignore", invalid="ignore", divide="ignore"):
+            signal_power = self._reference_power(signal) if reference_power is None else reference_power
             noise_power = signal_power / snr_linear
         if (not np.isfinite(signal_power) or signal_power < 0 or not np.isfinite(noise_power)):
             raise ValueError("AWGN requires finite, nonnegative reference and noise power.")
+        if signal_power > 0 and noise_power == 0:
+            raise ValueError("AWGN noise power underflows the representable numerical range.")
         
         # Generate complex Gaussian noise
-        noise_std = np.sqrt(noise_power / 2.0)
+        noise_std = np.sqrt(noise_power) / np.sqrt(2.0)
         noise = noise_std * (self.rng.standard_normal(len(signal)) + 1j * self.rng.standard_normal(len(signal)))
         return signal + noise
 
@@ -77,8 +79,7 @@ class Channel:
         signal = self._samples(signal)
         # Noise is referenced to transmit power. A deep fade must reduce the
         # received Eb/N0 rather than reduce noise by the same factor.
-        with np.errstate(over="ignore", invalid="ignore"):
-            reference_power = np.mean(np.abs(signal) ** 2)
+        reference_power = self._reference_power(signal)
         rx = self.apply_fading(signal)
         rx = self.apply_timing_delay(rx)
         rx = self.apply_cfo_and_phase(rx)
@@ -92,3 +93,16 @@ class Channel:
                 or not np.all(np.isfinite(signal))):
             raise ValueError("Channel requires nonempty, finite, numeric one-dimensional samples.")
         return signal.astype(np.result_type(signal.dtype, np.float64), copy=False)
+
+    @staticmethod
+    def _reference_power(signal):
+        with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+            magnitude = np.abs(signal)
+            scale = np.max(magnitude)
+            if scale == 0:
+                return 0.0
+            rms = scale * np.sqrt(np.mean((magnitude / scale) ** 2))
+            power = rms ** 2
+        if not np.isfinite(power) or power == 0:
+            raise ValueError("Signal reference power exceeds the representable numerical range.")
+        return power

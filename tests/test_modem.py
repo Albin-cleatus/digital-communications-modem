@@ -134,6 +134,18 @@ class ModemTests(unittest.TestCase):
                 channel.process(samples, 8, 2)
         np.testing.assert_array_equal(channel.process(np.zeros(16), 8, 2), np.zeros(16))
 
+    def test_awgn_rejects_underflow_without_rejecting_true_zero(self):
+        signal = np.full(32, 1e-300)
+        channel = Channel(eb_no_db=0)
+        for operation in (channel.process, channel.add_awgn):
+            with self.assertRaisesRegex(ValueError, "reference power exceeds"):
+                operation(signal, 1, 1)
+        with self.assertRaisesRegex(ValueError, "noise power underflows"):
+            Channel(eb_no_db=3000).add_awgn(np.ones(32), 1, 1, reference_power=1e-300)
+        samples = np.full(2048, 1e153)
+        self.assertTrue(np.all(np.isfinite(Channel(eb_no_db=0, rng=np.random.default_rng(42)).process(samples, 1, 1))))
+        np.testing.assert_array_equal(channel.process(np.zeros(32), 1, 1), np.zeros(32))
+
     def test_packet_acquisition_with_fractional_timing_offsets(self):
         from digital_modem.rx import Receiver
         payload = bytes(range(32))
