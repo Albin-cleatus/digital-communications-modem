@@ -1,0 +1,16 @@
+PYTHON ?= python3
+.PHONY: check vectors stream-test board-test synth
+check: vectors stream-test board-test synth
+vectors:
+	$(PYTHON) scripts/gen_fec_vectors.py --check
+stream-test:
+	mkdir -p build
+	iverilog -g2012 -Wall -s conv_encoder_tb -o build/conv_encoder_tb rtl/conv_encoder_k7.v tb/conv_encoder_tb.sv
+	vvp build/conv_encoder_tb
+board-test:
+	mkdir -p build
+	iverilog -g2012 -Wall -s basys3_fec_tb -o build/basys3_fec_tb rtl/conv_encoder_k7.v fpga/basys3/fec_bist.v fpga/basys3/basys3_fec_top.v tb/basys3_fec_tb.sv
+	vvp build/basys3_fec_tb
+synth:
+	mkdir -p build
+	yosys -Q -l build/fec-basys3-synth.log -p 'read_verilog rtl/conv_encoder_k7.v fpga/basys3/fec_bist.v fpga/basys3/basys3_fec_top.v; synth_xilinx -family xc7 -top basys3_fec_top; check -assert; stat; write_json build/fec-basys3-synth.json'

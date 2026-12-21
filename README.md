@@ -84,6 +84,10 @@ python -m unittest discover -s tests -v
 
 Tests cover bit conversion, RRC normalization, delay alignment, constellation mapping, length-delimited CRC parsing, Hamming-distance Viterbi decoding, seeded channel reproducibility, packet receiver state, and deterministic CLI acceptance and failure reporting. Clean-channel packet recovery is verified for BPSK, QPSK and 16-QAM at 4, 8 and 12 samples/symbol, with and without FEC, with carrier offsets of −450, 0, 150 and 450 Hz and a complex gain of amplitude 0.25 and phase 0.5 radians. Another 36 deterministic uncoded cases use CFO 350 Hz, phase 0.5 radians and timing offsets of ±0.75 sample or ±1 symbol on a byte ramp payload. They check exact packet recovery, estimated timing and CFO within 10 Hz. Quarter-sample acquisition corrected two 16-QAM failures previously observed at four samples/symbol with the ±0.75-sample offsets. The receiver uses a finite, expected packet-start window and estimates a fixed timing offset; it does not perform blind burst detection or continuous sample-clock recovery. The short preamble limits frequency and gain estimation accuracy in noise, particularly for 16-QAM. Multipath equalization, robust noisy 16-QAM acquisition and RF hardware verification remain untested engineering work.
 
+## FPGA validation (bounded transmitter stage)
+
+The optional Basys 3 target implements the software modem's K=7 convolutional encoder as streaming Verilog and compares 1,024 bit pairs against an independent reference trace. It is not an FPGA port of the complete modem. See [FPGA validation and hardware bring-up](docs/fpga-validation.md) and run `make -f Makefile.fpga check` for the software/RTL cross-check, simulation and Artix-7 mapping. Vivado implementation, timing closure and physical board results remain pending.
+
 ## Maintenance and licensing
 
 [Contributing](CONTRIBUTING.md) · [Roadmap](ROADMAP.md) · [Security reporting](SECURITY.md) · [MIT license](LICENSE) · [Provenance](NOTICE.md)
