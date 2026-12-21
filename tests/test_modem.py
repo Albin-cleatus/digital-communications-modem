@@ -106,6 +106,34 @@ class ModemTests(unittest.TestCase):
             faded = faded_channel.process(samples, 8, 2)
         np.testing.assert_allclose(ordinary - samples, faded - 0.1 * samples)
 
+    def test_channel_rejects_invalid_configuration(self):
+        for settings in ({"fading_type": "rayleig"}, {"fading_type": 1}, {"fs": 0},
+                         {"cfo_hz": np.inf}, {"phase_offset_rad": np.nan},
+                         {"timing_delay_samples": np.inf}, {"eb_no_db": np.nan}):
+            with self.subTest(settings=settings), self.assertRaises(ValueError):
+                Channel(**settings)
+        signal = np.ones(30)
+        np.testing.assert_array_equal(Channel(fading_type="MULTIPATH").apply_fading(signal),
+                                      Channel(fading_type="multipath").apply_fading(signal))
+
+    def test_awgn_rejects_invalid_power_or_link_parameters(self):
+        channel = Channel()
+        x = np.ones(16)
+        for sps, bits, rate in ((0, 2, 1), (8, False, 1), (8, 2, 0), (8, 2, 1.1),
+                                (8, 2, np.nan), (8, 1.5, 1)):
+            with self.subTest(sps=sps, bits=bits, rate=rate), self.assertRaises(ValueError):
+                channel.process(x, sps, bits, rate)
+        for power in (-1, np.inf, np.nan):
+            with self.subTest(power=power), self.assertRaises(ValueError):
+                channel.add_awgn(x, 8, 2, reference_power=power)
+        for setting in (-1e10, 1e10):
+            with self.subTest(eb_no_db=setting), self.assertRaises(ValueError):
+                Channel(eb_no_db=setting).process(x, 8, 2)
+        for samples in ([], np.ones((2, 2)), [1, np.nan], ["bad"], [1e308, 1e308]):
+            with self.subTest(samples=samples), self.assertRaises(ValueError):
+                channel.process(samples, 8, 2)
+        np.testing.assert_array_equal(channel.process(np.zeros(16), 8, 2), np.zeros(16))
+
     def test_packet_acquisition_with_fractional_timing_offsets(self):
         from digital_modem.rx import Receiver
         payload = bytes(range(32))
